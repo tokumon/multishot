@@ -4,10 +4,158 @@ const progressEl = document.getElementById('progress');
 const progressText = document.getElementById('progressText');
 const progressFill = document.getElementById('progressFill');
 const statusEl = document.getElementById('status');
+const deviceListEl = document.getElementById('deviceList');
+const mainView = document.getElementById('mainView');
+const settingsView = document.getElementById('settingsView');
+const settingsBtn = document.getElementById('settingsBtn');
+const backBtn = document.getElementById('backBtn');
+const presetListEl = document.getElementById('presetList');
+const addPresetBtn = document.getElementById('addPresetBtn');
+const resetPresetsBtn = document.getElementById('resetPresetsBtn');
+const exportBtn = document.getElementById('exportBtn');
+const importBtn = document.getElementById('importBtn');
+const importFile = document.getElementById('importFile');
 
 let pollInterval = null;
+let currentDevices = [];
+
+function getDeviceIcon(width) {
+  if (width >= 1200) return '🖥';
+  if (width >= 600) return '📋';
+  return '📱';
+}
+
+async function loadDevices() {
+  const { devices } = await chrome.runtime.sendMessage({ type: 'getDevices' });
+  currentDevices = devices;
+  renderDeviceList();
+}
+
+function renderDeviceList() {
+  deviceListEl.innerHTML = '';
+  currentDevices.forEach(d => {
+    const row = document.createElement('div');
+    row.className = 'device-row';
+    row.innerHTML = `
+      <span class="device-icon">${getDeviceIcon(d.width)}</span>
+      <span class="device-name">${d.name}</span>
+      <span class="device-size">${d.width}×${d.height}</span>
+      <span class="device-scale">@${d.deviceScaleFactor}x</span>
+    `;
+    deviceListEl.appendChild(row);
+  });
+}
+
+function renderPresetList() {
+  presetListEl.innerHTML = '';
+  currentDevices.forEach((d, i) => {
+    const item = document.createElement('div');
+    item.className = 'preset-item';
+    item.innerHTML = `
+      <span class="preset-name">${d.name}</span>
+      <span class="preset-dims">${d.width}×${d.height} @${d.deviceScaleFactor}x</span>
+    `;
+    const del = document.createElement('button');
+    del.className = 'delete-btn';
+    del.textContent = '×';
+    del.title = 'Remove';
+    del.addEventListener('click', () => removePreset(i));
+    item.appendChild(del);
+    presetListEl.appendChild(item);
+  });
+}
+
+async function removePreset(index) {
+  currentDevices.splice(index, 1);
+  await chrome.runtime.sendMessage({ type: 'saveDevices', devices: currentDevices });
+  renderPresetList();
+  renderDeviceList();
+}
+
+async function addPreset() {
+  const name = document.getElementById('newName').value.trim();
+  const width = parseInt(document.getElementById('newWidth').value);
+  const height = parseInt(document.getElementById('newHeight').value);
+  const scale = parseInt(document.getElementById('newScale').value) || 1;
+
+  if (!name || !width || !height) return;
+
+  currentDevices.push({ name, width, height, deviceScaleFactor: Math.min(3, Math.max(1, scale)) });
+  await chrome.runtime.sendMessage({ type: 'saveDevices', devices: currentDevices });
+  renderPresetList();
+  renderDeviceList();
+
+  document.getElementById('newName').value = '';
+  document.getElementById('newWidth').value = '';
+  document.getElementById('newHeight').value = '';
+  document.getElementById('newScale').value = '';
+}
+
+async function resetPresets() {
+  const { devices } = await chrome.runtime.sendMessage({ type: 'resetDevices' });
+  currentDevices = devices;
+  renderPresetList();
+  renderDeviceList();
+}
+
+function exportPresets() {
+  const json = JSON.stringify(currentDevices, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'multishot-presets.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function importPresets(file) {
+  const reader = new FileReader();
+  reader.onload = async (e) => {
+    try {
+      const devices = JSON.parse(e.target.result);
+      if (!Array.isArray(devices) || devices.length === 0) throw new Error('Invalid');
+      for (const d of devices) {
+        if (!d.name || !d.width || !d.height) throw new Error('Invalid device');
+      }
+      currentDevices = devices.map(d => ({
+        name: String(d.name),
+        width: Number(d.width),
+        height: Number(d.height),
+        deviceScaleFactor: Number(d.deviceScaleFactor) || 1,
+      }));
+      await chrome.runtime.sendMessage({ type: 'saveDevices', devices: currentDevices });
+      renderPresetList();
+      renderDeviceList();
+    } catch {
+      alert('Invalid preset file');
+    }
+  };
+  reader.readAsText(file);
+}
+
+settingsBtn.addEventListener('click', () => {
+  mainView.hidden = true;
+  settingsView.hidden = false;
+  renderPresetList();
+});
+
+backBtn.addEventListener('click', () => {
+  settingsView.hidden = true;
+  mainView.hidden = false;
+});
+
+addPresetBtn.addEventListener('click', addPreset);
+resetPresetsBtn.addEventListener('click', resetPresets);
+exportBtn.addEventListener('click', exportPresets);
+importBtn.addEventListener('click', () => importFile.click());
+importFile.addEventListener('change', (e) => {
+  if (e.target.files[0]) importPresets(e.target.files[0]);
+  e.target.value = '';
+});
 
 async function init() {
+  await loadDevices();
   const state = await chrome.runtime.sendMessage({ type: 'getState' });
   renderState(state);
 }

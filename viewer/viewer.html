@@ -12,6 +12,11 @@
       <span id="capturedUrl" class="meta-url"></span>
       <span id="capturedTime" class="meta-time"></span>
     </div>
+    <div class="toolbar-actions" id="toolbarActions" hidden>
+      <button class="toolbar-btn" id="downloadAllBtn" title="Download all as ZIP">ZIP</button>
+      <button class="toolbar-btn" id="exportPdfBtn" title="Export as PDF">PDF</button>
+      <button class="toolbar-btn" id="exportHtmlBtn" title="Export as HTML report">HTML</button>
+    </div>
   </header>
 
   <main id="comparison" class="comparison">
@@ -36,6 +41,8 @@
     </div>
   </div>
 
+  <script src="../lib/jspdf.umd.min.js"></script>
+  <script src="../lib/jszip.min.js"></script>
   <script src="viewer.js"></script>
 </body>
 </html>

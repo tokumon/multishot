@@ -4,6 +4,11 @@ const DEFAULT_DEVICES = [
   { name: 'Mobile', width: 375, height: 812, deviceScaleFactor: 3 },
 ];
 
+async function getDevices() {
+  const { customDevices } = await chrome.storage.local.get('customDevices');
+  return customDevices && customDevices.length > 0 ? customDevices : DEFAULT_DEVICES;
+}
+
 let captureState = {
   status: 'idle', // idle | capturing | done | error
   progress: { current: 0, total: 0, deviceName: '' },
@@ -93,7 +98,7 @@ async function captureAllDevices(tabId, fullPage) {
     captureState.targetUrl = '';
   }
 
-  const devices = DEFAULT_DEVICES;
+  const devices = await getDevices();
   captureState.progress.total = devices.length;
 
   updateBadge('...');
@@ -250,6 +255,25 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'resetState') {
     resetState();
     sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg.type === 'getDevices') {
+    getDevices().then(devices => sendResponse({ devices, defaults: DEFAULT_DEVICES }));
+    return true;
+  }
+
+  if (msg.type === 'saveDevices') {
+    chrome.storage.local.set({ customDevices: msg.devices }).then(() => {
+      sendResponse({ ok: true });
+    });
+    return true;
+  }
+
+  if (msg.type === 'resetDevices') {
+    chrome.storage.local.remove('customDevices').then(() => {
+      sendResponse({ ok: true, devices: DEFAULT_DEVICES });
+    });
     return true;
   }
 });

@@ -1,10 +1,12 @@
 let results = [];
+let meta = {};
 let currentModalIndex = -1;
 
 const comparison = document.getElementById('comparison');
 const loading = document.getElementById('loading');
 const capturedUrl = document.getElementById('capturedUrl');
 const capturedTime = document.getElementById('capturedTime');
+const toolbarActions = document.getElementById('toolbarActions');
 const modal = document.getElementById('modal');
 const modalImg = document.getElementById('modalImg');
 const modalInfo = document.getElementById('modalInfo');
@@ -19,7 +21,7 @@ async function init() {
     }
 
     results = response.results;
-    const meta = response.meta || {};
+    meta = response.meta || {};
 
     capturedUrl.textContent = meta.url || '';
     capturedTime.textContent = meta.timestamp
@@ -27,6 +29,7 @@ async function init() {
       : '';
 
     renderComparison();
+    toolbarActions.hidden = false;
   } catch (e) {
     showError(`Failed to load screenshots: ${e.message}`);
   }
@@ -70,9 +73,6 @@ function renderComparison() {
       const img = document.createElement('img');
       img.src = result.dataUrl;
       img.alt = `${result.name} screenshot (${result.width}x${result.height})`;
-      img.addEventListener('load', () => {
-        wrapper.dataset.loaded = 'true';
-      });
       img.addEventListener('error', () => {
         wrapper.innerHTML = '<div class="screenshot-error">Image failed to load</div>';
       });
@@ -125,17 +125,20 @@ function renderComparison() {
   comparison.appendChild(columnsDiv);
 }
 
-function downloadImage(result) {
-  let hostname = 'screenshot';
+function getHostname() {
   try {
-    if (capturedUrl.textContent) {
-      hostname = new URL(capturedUrl.textContent).hostname;
-    }
-  } catch {}
+    return new URL(meta.url).hostname;
+  } catch {
+    return 'screenshot';
+  }
+}
 
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const filename = `${hostname}-${result.name.toLowerCase()}-${result.width}x${result.height}-${timestamp}.png`;
+function getTimestamp() {
+  return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+}
 
+function downloadImage(result) {
+  const filename = `${getHostname()}-${result.name.toLowerCase()}-${result.width}x${result.height}-${getTimestamp()}.png`;
   const a = document.createElement('a');
   a.href = result.dataUrl;
   a.download = filename;
@@ -157,11 +160,187 @@ async function copyImage(result, btn) {
       btn.textContent = 'Copy';
       btn.classList.remove('copied');
     }, 2000);
-  } catch (e) {
+  } catch {
     btn.textContent = 'Copy failed';
     setTimeout(() => { btn.textContent = 'Copy'; }, 2000);
   }
 }
+
+// --- Export functions ---
+
+function dataUrlToBase64(dataUrl) {
+  return dataUrl.split(',')[1];
+}
+
+async function dataUrlToBlob(dataUrl) {
+  const res = await fetch(dataUrl);
+  return res.blob();
+}
+
+async function downloadZip() {
+  const btn = document.getElementById('downloadAllBtn');
+  btn.textContent = '...';
+  btn.disabled = true;
+
+  try {
+    const zip = new JSZip();
+    const hostname = getHostname();
+    const ts = getTimestamp();
+
+    const validResults = results.filter(r => r.dataUrl);
+    for (const r of validResults) {
+      const filename = `${hostname}-${r.name.toLowerCase()}-${r.width}x${r.height}.png`;
+      const base64 = dataUrlToBase64(r.dataUrl);
+      zip.file(filename, base64, { base64: true });
+    }
+
+    zip.file('metadata.json', JSON.stringify({
+      url: meta.url,
+      timestamp: meta.timestamp,
+      fullPage: meta.fullPage,
+      devices: validResults.map(r => ({
+        name: r.name,
+        width: r.width,
+        height: r.height,
+        scaleFactor: r.scaleFactor,
+      })),
+    }, null, 2));
+
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${hostname}-multishot-${ts}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(a.href);
+  } catch (e) {
+    alert('ZIP export failed: ' + e.message);
+  }
+
+  btn.textContent = 'ZIP';
+  btn.disabled = false;
+}
+
+async function exportPdf() {
+  const btn = document.getElementById('exportPdfBtn');
+  btn.textContent = '...';
+  btn.disabled = true;
+
+  try {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    const hostname = getHostname();
+
+    const validResults = results.filter(r => r.dataUrl);
+
+    for (let i = 0; i < validResults.length; i++) {
+      if (i > 0) doc.addPage();
+      const r = validResults[i];
+
+      doc.setFillColor(30, 30, 30);
+      doc.rect(0, 0, pageW, pageH, 'F');
+
+      doc.setTextColor(79, 195, 247);
+      doc.setFontSize(16);
+      doc.text('MultiShot Report', 10, 12);
+
+      doc.setTextColor(153, 153, 153);
+      doc.setFontSize(9);
+      doc.text(`URL: ${meta.url || 'N/A'}`, 10, 18);
+      doc.text(`Date: ${meta.timestamp ? new Date(meta.timestamp).toLocaleString() : 'N/A'}`, 10, 23);
+      doc.text(`Device: ${r.name} (${r.width}\u00d7${r.height} @${r.scaleFactor}x)`, 10, 28);
+      doc.text(`Page ${i + 1} / ${validResults.length}`, pageW - 30, 12);
+
+      const imgData = r.dataUrl;
+      const aspectRatio = r.width / r.height;
+      const maxW = pageW - 20;
+      const maxH = pageH - 38;
+
+      let imgW, imgH;
+      if (aspectRatio > maxW / maxH) {
+        imgW = maxW;
+        imgH = maxW / aspectRatio;
+      } else {
+        imgH = maxH;
+        imgW = maxH * aspectRatio;
+      }
+
+      const x = (pageW - imgW) / 2;
+      doc.addImage(imgData, 'PNG', x, 33, imgW, imgH);
+    }
+
+    doc.save(`${hostname}-multishot-${getTimestamp()}.pdf`);
+  } catch (e) {
+    alert('PDF export failed: ' + e.message);
+  }
+
+  btn.textContent = 'PDF';
+  btn.disabled = false;
+}
+
+function exportHtml() {
+  const btn = document.getElementById('exportHtmlBtn');
+  btn.textContent = '...';
+  btn.disabled = true;
+
+  try {
+    const hostname = getHostname();
+    const validResults = results.filter(r => r.dataUrl);
+
+    const deviceCards = validResults.map(r => `
+      <div style="flex:1;min-width:300px;">
+        <h3 style="color:#4fc3f7;margin-bottom:8px;">${r.name} <span style="color:#666;font-size:12px;">${r.width}\u00d7${r.height} @${r.scaleFactor}x</span></h3>
+        <img src="${r.dataUrl}" style="width:100%;border:1px solid #333;border-radius:4px;" alt="${r.name}">
+      </div>
+    `).join('\n');
+
+    const html = `<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>MultiShot Report - ${hostname}</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#1a1a1a; color:#e0e0e0; font-family:system-ui,sans-serif; padding:24px; }
+  .header { margin-bottom:24px; border-bottom:1px solid #333; padding-bottom:16px; }
+  .header h1 { color:#4fc3f7; font-size:20px; margin-bottom:8px; }
+  .header p { color:#999; font-size:12px; font-family:monospace; }
+  .grid { display:flex; gap:24px; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>MultiShot Report</h1>
+  <p>URL: ${meta.url || 'N/A'}</p>
+  <p>Date: ${meta.timestamp ? new Date(meta.timestamp).toLocaleString() : 'N/A'}</p>
+  <p>Full Page: ${meta.fullPage ? 'Yes' : 'No'}</p>
+</div>
+<div class="grid">
+${deviceCards}
+</div>
+</body>
+</html>`;
+
+    const blob = new Blob([html], { type: 'text/html' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${hostname}-multishot-${getTimestamp()}.html`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(a.href);
+  } catch (e) {
+    alert('HTML export failed: ' + e.message);
+  }
+
+  btn.textContent = 'HTML';
+  btn.disabled = false;
+}
+
+// --- Modal ---
 
 function openModal(index) {
   currentModalIndex = index;
@@ -205,5 +384,11 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft') navigateModal(-1);
   if (e.key === 'ArrowRight') navigateModal(1);
 });
+
+// --- Toolbar actions ---
+
+document.getElementById('downloadAllBtn').addEventListener('click', downloadZip);
+document.getElementById('exportPdfBtn').addEventListener('click', exportPdf);
+document.getElementById('exportHtmlBtn').addEventListener('click', exportHtml);
 
 init();
