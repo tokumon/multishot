@@ -1,7 +1,18 @@
 const DEFAULT_DEVICES = [
-  { name: 'Desktop', width: 1920, height: 1080, deviceScaleFactor: 1 },
-  { name: 'Tablet', width: 768, height: 1024, deviceScaleFactor: 2 },
-  { name: 'Mobile', width: 375, height: 812, deviceScaleFactor: 3 },
+  {
+    name: 'Desktop', width: 1920, height: 1080, deviceScaleFactor: 1,
+    mobile: false, userAgent: '',
+  },
+  {
+    name: 'Tablet', width: 768, height: 1024, deviceScaleFactor: 2,
+    mobile: true,
+    userAgent: 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+  },
+  {
+    name: 'Mobile', width: 375, height: 812, deviceScaleFactor: 3,
+    mobile: true,
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+  },
 ];
 
 async function getDevices() {
@@ -9,25 +20,21 @@ async function getDevices() {
   return customDevices && customDevices.length > 0 ? customDevices : DEFAULT_DEVICES;
 }
 
+// --- Capture state + per-capture data store ---
+
 let captureState = {
-  status: 'idle', // idle | capturing | done | error
+  status: 'idle',
   progress: { current: 0, total: 0, deviceName: '' },
-  results: [], // [{name, width, height, dataUrl}]
   error: null,
-  targetUrl: '',
-  timestamp: '',
-  fullPage: false,
 };
+
+const captureStore = {}; // { captureId: { results, meta } }
 
 function resetState() {
   captureState = {
     status: 'idle',
     progress: { current: 0, total: 0, deviceName: '' },
-    results: [],
     error: null,
-    targetUrl: '',
-    timestamp: '',
-    fullPage: false,
   };
   chrome.action.setBadgeText({ text: '' });
 }
@@ -37,58 +44,50 @@ function updateBadge(text) {
   chrome.action.setBadgeBackgroundColor({ color: '#4fc3f7' });
 }
 
+// --- Page scripts ---
+
 function disableStickyAndLazyScript() {
-  return `
-    (function() {
-      document.querySelectorAll('*').forEach(el => {
-        const style = getComputedStyle(el);
-        if (style.position === 'fixed' || style.position === 'sticky') {
-          el.dataset.msOriginalPosition = style.position;
-          el.style.position = 'relative';
-        }
+  return `(function() {
+    document.querySelectorAll('*').forEach(el => {
+      const style = getComputedStyle(el);
+      if (style.position === 'fixed' || style.position === 'sticky') {
+        el.dataset.msOriginalPosition = style.position;
+        el.style.position = 'relative';
+      }
+    });
+    document.querySelectorAll('img[loading="lazy"]').forEach(img => {
+      img.loading = 'eager';
+    });
+    const images = Array.from(document.images);
+    const unloaded = images.filter(img => !img.complete);
+    if (unloaded.length === 0) return Promise.resolve();
+    return new Promise(resolve => {
+      let remaining = unloaded.length;
+      const onDone = () => { if (--remaining <= 0) resolve(); };
+      unloaded.forEach(img => {
+        img.addEventListener('load', onDone, { once: true });
+        img.addEventListener('error', onDone, { once: true });
       });
-
-      document.querySelectorAll('img[loading="lazy"]').forEach(img => {
-        img.loading = 'eager';
-      });
-
-      const images = Array.from(document.images);
-      const unloaded = images.filter(img => !img.complete);
-      if (unloaded.length === 0) return Promise.resolve();
-
-      return new Promise(resolve => {
-        let remaining = unloaded.length;
-        const onDone = () => { if (--remaining <= 0) resolve(); };
-        unloaded.forEach(img => {
-          img.addEventListener('load', onDone, { once: true });
-          img.addEventListener('error', onDone, { once: true });
-        });
-        setTimeout(resolve, 5000);
-      });
-    })();
-  `;
+      setTimeout(resolve, 5000);
+    });
+  })();`;
 }
 
 function restoreStickyScript() {
-  return `
-    (function() {
-      document.querySelectorAll('[data-ms-original-position]').forEach(el => {
-        el.style.position = el.dataset.msOriginalPosition;
-        delete el.dataset.msOriginalPosition;
-      });
-    })();
-  `;
+  return `(function() {
+    document.querySelectorAll('[data-ms-original-position]').forEach(el => {
+      el.style.position = el.dataset.msOriginalPosition;
+      delete el.dataset.msOriginalPosition;
+    });
+  })();`;
 }
+
+// --- Debugger helpers ---
 
 async function sendCommand(tabId, method, params = {}) {
   return chrome.debugger.sendCommand({ tabId }, method, params);
 }
 
-// Wait for page to fully load and stabilize after reload.
-// 1. Wait for Page.loadEventFired
-// 2. Wait for network idle (no pending requests for 500ms)
-// 3. Wait for DOM dimensions to stop changing
-// 4. Fallback timeout of 10 seconds
 async function waitForPageStable(tabId) {
   await sendCommand(tabId, 'Page.enable');
   await sendCommand(tabId, 'Network.enable');
@@ -118,7 +117,6 @@ async function waitForPageStable(tabId) {
 
     const handler = (source, method) => {
       if (source.tabId !== tabId) return;
-
       if (method === 'Page.loadEventFired') {
         pageLoaded = true;
         trySettle();
@@ -132,14 +130,13 @@ async function waitForPageStable(tabId) {
     };
 
     chrome.debugger.onEvent.addListener(handler);
-
     const fallback = setTimeout(finish, 10000);
   });
 
   try { await sendCommand(tabId, 'Page.disable'); } catch {}
   try { await sendCommand(tabId, 'Network.disable'); } catch {}
 
-  // Wait for layout to stabilize (document height stops changing)
+  // Wait for DOM height to stabilize
   let lastHeight = -1;
   let stableCount = 0;
   for (let i = 0; i < 10; i++) {
@@ -161,19 +158,19 @@ async function waitForPageStable(tabId) {
   }
 }
 
-async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
-  captureState.status = 'capturing';
-  captureState.fullPage = fullPage;
-  captureState.results = [];
-  captureState.error = null;
-  captureState.timestamp = new Date().toISOString();
+// --- Main capture ---
 
+async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
+  const captureId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+  captureState.status = 'capturing';
+  captureState.error = null;
+
+  let targetUrl = '';
   try {
     const tab = await chrome.tabs.get(tabId);
-    captureState.targetUrl = tab.url;
-  } catch {
-    captureState.targetUrl = '';
-  }
+    targetUrl = tab.url;
+  } catch {}
 
   const allDevices = await getDevices();
   const devices = enabledDeviceNames
@@ -184,11 +181,10 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
     captureState.status = 'error';
     captureState.error = 'キャプチャするデバイスが選択されていません';
     updateBadge('!');
-    return;
+    return null;
   }
 
   captureState.progress.total = devices.length;
-
   updateBadge('...');
 
   try {
@@ -199,10 +195,10 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
       ? 'DevToolsを閉じてからもう一度お試しください'
       : `デバッガー接続エラー: ${e.message}`;
     updateBadge('!');
-    return;
+    return null;
   }
 
-  const onDetach = (source, reason) => {
+  const onDetach = (source) => {
     if (source.tabId === tabId) {
       chrome.debugger.onDetach.removeListener(onDetach);
       if (captureState.status === 'capturing') {
@@ -214,26 +210,39 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
   };
   chrome.debugger.onDetach.addListener(onDetach);
 
+  const results = [];
+
   for (let i = 0; i < devices.length; i++) {
     const device = devices[i];
     captureState.progress.current = i + 1;
     captureState.progress.deviceName = device.name;
 
     try {
-      const scaleFactor = fullPage ? 1 : device.deviceScaleFactor;
+      const scaleFactor = fullPage ? 1 : (device.deviceScaleFactor || 1);
+      const isMobile = device.mobile !== undefined ? device.mobile : device.width < 768;
 
+      // Set viewport + mobile flag
       await sendCommand(tabId, 'Emulation.setDeviceMetricsOverride', {
         width: device.width,
         height: device.height,
         deviceScaleFactor: scaleFactor,
-        mobile: device.width < 768,
+        mobile: isMobile,
       });
 
-      // Reload the page at the new viewport size so the SPA
-      // initializes its responsive layout from scratch.
-      await sendCommand(tabId, 'Page.reload', { ignoreCache: false });
+      // Set User-Agent so the server returns mobile/tablet HTML
+      if (device.userAgent) {
+        await sendCommand(tabId, 'Emulation.setUserAgentOverride', {
+          userAgent: device.userAgent,
+        });
+      } else {
+        // Reset to default UA for desktop
+        await sendCommand(tabId, 'Emulation.setUserAgentOverride', {
+          userAgent: navigator.userAgent || '',
+        });
+      }
 
-      // Wait for load + network idle + DOM stable
+      // Reload so the page fetches the correct version for this device
+      await sendCommand(tabId, 'Page.reload', { ignoreCache: false });
       await waitForPageStable(tabId);
 
       await sendCommand(tabId, 'Runtime.evaluate', {
@@ -241,7 +250,6 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
         awaitPromise: true,
       });
 
-      // Brief wait for sticky/lazy changes to apply
       await new Promise(r => setTimeout(r, 200));
 
       const screenshot = await sendCommand(tabId, 'Page.captureScreenshot', {
@@ -253,7 +261,7 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
         expression: restoreStickyScript(),
       });
 
-      captureState.results.push({
+      results.push({
         name: device.name,
         width: device.width,
         height: device.height,
@@ -261,34 +269,37 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
         dataUrl: `data:image/png;base64,${screenshot.data}`,
       });
     } catch (e) {
-      captureState.results.push({
+      results.push({
         name: device.name,
         width: device.width,
         height: device.height,
-        scaleFactor: device.deviceScaleFactor,
+        scaleFactor: device.deviceScaleFactor || 1,
         dataUrl: null,
         error: e.message,
       });
     }
   }
 
-  try {
-    await sendCommand(tabId, 'Emulation.clearDeviceMetricsOverride');
-  } catch {}
-
-  try {
-    await chrome.debugger.detach({ tabId });
-  } catch {}
-
+  // Restore original state
+  try { await sendCommand(tabId, 'Emulation.clearDeviceMetricsOverride'); } catch {}
+  try { await sendCommand(tabId, 'Emulation.setUserAgentOverride', { userAgent: '' }); } catch {}
+  try { await chrome.debugger.detach({ tabId }); } catch {}
   chrome.debugger.onDetach.removeListener(onDetach);
 
-  // Reload the tab to fix layout broken by viewport emulation.
-  // Resize events during capture can leave JS/CSS state inconsistent.
-  try {
-    await chrome.tabs.reload(tabId);
-  } catch {}
+  // Reload to fix any layout damage
+  try { await chrome.tabs.reload(tabId); } catch {}
 
-  if (captureState.results.some(r => r.dataUrl)) {
+  // Store results by ID
+  captureStore[captureId] = {
+    results,
+    meta: {
+      url: targetUrl,
+      timestamp: new Date().toISOString(),
+      fullPage,
+    },
+  };
+
+  if (results.some(r => r.dataUrl)) {
     captureState.status = 'done';
     updateBadge('✓');
   } else {
@@ -296,35 +307,24 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
     captureState.error = '全デバイスのキャプチャに失敗しました';
     updateBadge('!');
   }
+
+  return captureId;
 }
 
-let viewerTabId = null;
+// --- Viewer (always new tab) ---
 
-async function openViewer() {
-  const viewerUrl = chrome.runtime.getURL('viewer/viewer.html');
-  if (viewerTabId) {
-    try {
-      const tab = await chrome.tabs.get(viewerTabId);
-      if (tab.url === viewerUrl) {
-        await chrome.tabs.reload(viewerTabId);
-      } else {
-        await chrome.tabs.update(viewerTabId, { url: viewerUrl });
-      }
-      await chrome.tabs.update(viewerTabId, { active: true });
-      return;
-    } catch {
-      viewerTabId = null;
-    }
-  }
-  const tab = await chrome.tabs.create({ url: viewerUrl });
-  viewerTabId = tab.id;
+async function openViewer(captureId) {
+  const viewerUrl = chrome.runtime.getURL('viewer/viewer.html') + '#' + captureId;
+  await chrome.tabs.create({ url: viewerUrl });
 }
+
+// --- Message handler ---
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'startCapture') {
     const { tabId, fullPage, enabledDevices } = msg;
-    captureAllDevices(tabId, fullPage, enabledDevices).then(() => {
-      openViewer();
+    captureAllDevices(tabId, fullPage, enabledDevices).then(captureId => {
+      if (captureId) openViewer(captureId);
     });
     sendResponse({ ok: true });
     return true;
@@ -336,18 +336,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === 'viewerReady') {
-    const results = captureState.results;
-    const meta = {
-      url: captureState.targetUrl,
-      timestamp: captureState.timestamp,
-      fullPage: captureState.fullPage,
-    };
-    sendResponse({ results, meta });
+    const data = captureStore[msg.captureId];
+    if (data) {
+      sendResponse(data);
+    } else {
+      sendResponse({ results: [], meta: {} });
+    }
     return true;
   }
 
   if (msg.type === 'openViewer') {
-    openViewer();
+    // Find the latest capture
+    const ids = Object.keys(captureStore);
+    if (ids.length > 0) {
+      openViewer(ids[ids.length - 1]);
+    }
     sendResponse({ ok: true });
     return true;
   }

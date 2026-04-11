@@ -13,7 +13,8 @@ const modalInfo = document.getElementById('modalInfo');
 
 async function init() {
   try {
-    const response = await chrome.runtime.sendMessage({ type: 'viewerReady' });
+    const captureId = location.hash.slice(1);
+    const response = await chrome.runtime.sendMessage({ type: 'viewerReady', captureId });
 
     if (!response || !response.results || response.results.length === 0) {
       showError('No captures available. Try capturing again.');
