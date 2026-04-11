@@ -1,3 +1,7 @@
+document.addEventListener('DOMContentLoaded', main);
+
+function main() {
+
 const captureBtn = document.getElementById('captureBtn');
 const fullPageToggle = document.getElementById('fullPageToggle');
 const deviceListEl = document.getElementById('deviceList');
@@ -241,3 +245,5 @@ captureBtn.addEventListener('click', async () => {
 });
 
 init();
+
+} // end main
