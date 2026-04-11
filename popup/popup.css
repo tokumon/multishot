@@ -195,54 +195,6 @@ body {
 .capture-btn:hover { background: #81d4fa; }
 .capture-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-.progress { margin-top: 12px; }
-
-.progress-text {
-  font-size: 12px;
-  color: #999;
-  margin-bottom: 6px;
-}
-
-.progress-bar {
-  height: 3px;
-  background: #333;
-  border-radius: 2px;
-  overflow: hidden;
-}
-
-.progress-fill {
-  height: 100%;
-  background: #4fc3f7;
-  border-radius: 2px;
-  transition: width 0.3s;
-  width: 0%;
-}
-
-.status {
-  margin-top: 12px;
-  font-size: 12px;
-  padding: 8px;
-  border-radius: 4px;
-}
-
-.status.error {
-  background: rgba(239, 83, 80, 0.15);
-  color: #ef5350;
-}
-
-.status.success {
-  background: rgba(102, 187, 106, 0.15);
-  color: #66bb6a;
-}
-
-.status a {
-  color: #4fc3f7;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.status a:hover { text-decoration: underline; }
-
 /* Settings view */
 .settings-view {
   display: flex;
@@ -358,11 +310,3 @@ body {
 }
 
 .add-btn:hover { background: #333; }
-
-.preset-actions {
-  display: flex;
-  gap: 12px;
-  justify-content: center;
-  border-top: 1px solid #333;
-  padding-top: 8px;
-}

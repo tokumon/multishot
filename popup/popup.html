@@ -25,15 +25,6 @@
     <button id="captureBtn" class="capture-btn" aria-label="Capture all device screenshots">
       Capture All
     </button>
-
-    <div id="progress" class="progress" hidden aria-live="polite">
-      <div class="progress-text" id="progressText"></div>
-      <div class="progress-bar">
-        <div class="progress-fill" id="progressFill"></div>
-      </div>
-    </div>
-
-    <div id="status" class="status" hidden></div>
   </div>
 
   <div id="settingsView" class="settings-view" hidden>
@@ -56,11 +47,6 @@
       <button id="addPresetBtn" class="add-btn">+ Add Device</button>
     </div>
 
-    <div class="preset-actions">
-      <button id="exportBtn" class="text-btn">Export JSON</button>
-      <button id="importBtn" class="text-btn">Import JSON</button>
-      <input type="file" id="importFile" accept=".json" hidden>
-    </div>
   </div>
 
   <script src="popup.js"></script>
