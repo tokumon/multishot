@@ -180,12 +180,12 @@ async function resetPresets() {
 
 settingsBtn.addEventListener('click', () => {
   mainView.hidden = true;
-  settingsView.hidden = false;
+  settingsView.classList.add('is-open');
   renderPresetList();
 });
 
 backBtn.addEventListener('click', () => {
-  settingsView.hidden = true;
+  settingsView.classList.remove('is-open');
   mainView.hidden = false;
 });
 

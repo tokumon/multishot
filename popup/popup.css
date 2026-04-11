@@ -197,9 +197,13 @@ body {
 
 /* Settings view */
 .settings-view {
-  display: flex;
+  display: none;
   flex-direction: column;
   gap: 12px;
+}
+
+.settings-view.is-open {
+  display: flex;
 }
 
 .settings-header {
