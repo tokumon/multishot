@@ -84,6 +84,81 @@ async function sendCommand(tabId, method, params = {}) {
   return chrome.debugger.sendCommand({ tabId }, method, params);
 }
 
+// Wait for page to stabilize after viewport change.
+// 1. Wait for network idle (no pending requests for 500ms)
+// 2. Wait for DOM dimensions to stop changing
+// 3. Fallback timeout of 5 seconds
+async function waitForPageStable(tabId) {
+  await sendCommand(tabId, 'Network.enable');
+
+  const settled = await new Promise(resolve => {
+    let pendingRequests = 0;
+    let idleTimer = null;
+    let resolved = false;
+
+    const finish = () => {
+      if (resolved) return;
+      resolved = true;
+      chrome.debugger.onEvent.removeListener(handler);
+      clearTimeout(idleTimer);
+      clearTimeout(fallback);
+      resolve();
+    };
+
+    const resetIdle = () => {
+      clearTimeout(idleTimer);
+      if (pendingRequests <= 0) {
+        idleTimer = setTimeout(finish, 500);
+      }
+    };
+
+    const handler = (source, method) => {
+      if (source.tabId !== tabId) return;
+      if (method === 'Network.requestWillBeSent') {
+        pendingRequests++;
+        clearTimeout(idleTimer);
+      } else if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') {
+        pendingRequests = Math.max(0, pendingRequests - 1);
+        resetIdle();
+      }
+    };
+
+    chrome.debugger.onEvent.addListener(handler);
+
+    // Start idle timer immediately (some viewport changes don't trigger network)
+    resetIdle();
+
+    // Fallback: max 5 seconds
+    const fallback = setTimeout(finish, 5000);
+  });
+
+  try {
+    await sendCommand(tabId, 'Network.disable');
+  } catch {}
+
+  // Additional: wait for layout to stabilize by checking document height
+  // Poll until document height is stable for 200ms
+  let lastHeight = -1;
+  let stableCount = 0;
+  for (let i = 0; i < 15; i++) {
+    try {
+      const result = await sendCommand(tabId, 'Runtime.evaluate', {
+        expression: 'document.documentElement.scrollHeight',
+        returnByValue: true,
+      });
+      const height = result.result.value;
+      if (height === lastHeight) {
+        stableCount++;
+        if (stableCount >= 2) break;
+      } else {
+        stableCount = 0;
+        lastHeight = height;
+      }
+    } catch { break; }
+    await new Promise(r => setTimeout(r, 150));
+  }
+}
+
 async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
   captureState.status = 'capturing';
   captureState.fullPage = fullPage;
@@ -152,14 +227,16 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
         mobile: device.width < 768,
       });
 
-      await new Promise(r => setTimeout(r, 500));
+      // Wait for network idle + DOM height stable
+      await waitForPageStable(tabId);
 
       await sendCommand(tabId, 'Runtime.evaluate', {
         expression: disableStickyAndLazyScript(),
         awaitPromise: true,
       });
 
-      await new Promise(r => setTimeout(r, 300));
+      // Brief wait for sticky/lazy changes to apply
+      await new Promise(r => setTimeout(r, 200));
 
       const screenshot = await sendCommand(tabId, 'Page.captureScreenshot', {
         format: 'png',
