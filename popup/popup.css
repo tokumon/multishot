@@ -310,3 +310,21 @@ body {
 }
 
 .add-btn:hover { background: #333; }
+
+.donate-row {
+  text-align: center;
+  padding-top: 12px;
+  margin-top: 8px;
+  border-top: 1px solid #333;
+}
+
+.donate-link {
+  color: #666;
+  text-decoration: none;
+  font-size: 11px;
+  transition: color 0.2s;
+}
+
+.donate-link:hover {
+  color: #e0e0e0;
+}
