@@ -84,7 +84,7 @@ async function sendCommand(tabId, method, params = {}) {
   return chrome.debugger.sendCommand({ tabId }, method, params);
 }
 
-async function captureAllDevices(tabId, fullPage) {
+async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
   captureState.status = 'capturing';
   captureState.fullPage = fullPage;
   captureState.results = [];
@@ -98,7 +98,18 @@ async function captureAllDevices(tabId, fullPage) {
     captureState.targetUrl = '';
   }
 
-  const devices = await getDevices();
+  const allDevices = await getDevices();
+  const devices = enabledDeviceNames
+    ? allDevices.filter(d => enabledDeviceNames.includes(d.name))
+    : allDevices;
+
+  if (devices.length === 0) {
+    captureState.status = 'error';
+    captureState.error = 'キャプチャするデバイスが選択されていません';
+    updateBadge('!');
+    return;
+  }
+
   captureState.progress.total = devices.length;
 
   updateBadge('...');
@@ -188,6 +199,12 @@ async function captureAllDevices(tabId, fullPage) {
 
   chrome.debugger.onDetach.removeListener(onDetach);
 
+  // Reload the tab to fix layout broken by viewport emulation.
+  // Resize events during capture can leave JS/CSS state inconsistent.
+  try {
+    await chrome.tabs.reload(tabId);
+  } catch {}
+
   if (captureState.results.some(r => r.dataUrl)) {
     captureState.status = 'done';
     updateBadge('✓');
@@ -222,8 +239,8 @@ async function openViewer() {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'startCapture') {
-    const { tabId, fullPage } = msg;
-    captureAllDevices(tabId, fullPage).then(() => {
+    const { tabId, fullPage, enabledDevices } = msg;
+    captureAllDevices(tabId, fullPage, enabledDevices).then(() => {
       openViewer();
     });
     sendResponse({ ok: true });

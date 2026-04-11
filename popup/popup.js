@@ -18,6 +18,7 @@ const importFile = document.getElementById('importFile');
 
 let pollInterval = null;
 let currentDevices = [];
+let deviceEnabled = {}; // { "Desktop": true, "Tablet": true, "Mobile": true }
 
 function getDeviceIcon(width) {
   if (width >= 1200) return '🖥';
@@ -28,7 +29,26 @@ function getDeviceIcon(width) {
 async function loadDevices() {
   const { devices } = await chrome.runtime.sendMessage({ type: 'getDevices' });
   currentDevices = devices;
+
+  const { deviceEnabledState } = await chrome.storage.local.get('deviceEnabledState');
+  deviceEnabled = deviceEnabledState || {};
+
+  // Default: all devices enabled
+  for (const d of currentDevices) {
+    if (deviceEnabled[d.name] === undefined) {
+      deviceEnabled[d.name] = true;
+    }
+  }
+
   renderDeviceList();
+}
+
+async function saveEnabledState() {
+  await chrome.storage.local.set({ deviceEnabledState: deviceEnabled });
+}
+
+function getEnabledDeviceNames() {
+  return currentDevices.filter(d => deviceEnabled[d.name] !== false).map(d => d.name);
 }
 
 function renderDeviceList() {
@@ -36,14 +56,56 @@ function renderDeviceList() {
   currentDevices.forEach(d => {
     const row = document.createElement('div');
     row.className = 'device-row';
-    row.innerHTML = `
-      <span class="device-icon">${getDeviceIcon(d.width)}</span>
-      <span class="device-name">${d.name}</span>
-      <span class="device-size">${d.width}×${d.height}</span>
-      <span class="device-scale">@${d.deviceScaleFactor}x</span>
-    `;
+    if (!deviceEnabled[d.name]) row.classList.add('device-disabled');
+
+    const icon = document.createElement('span');
+    icon.className = 'device-icon';
+    icon.textContent = getDeviceIcon(d.width);
+    row.appendChild(icon);
+
+    const name = document.createElement('span');
+    name.className = 'device-name';
+    name.textContent = d.name;
+    row.appendChild(name);
+
+    const size = document.createElement('span');
+    size.className = 'device-size';
+    size.textContent = `${d.width}\u00d7${d.height}`;
+    row.appendChild(size);
+
+    const toggleLabel = document.createElement('label');
+    toggleLabel.className = 'device-toggle';
+
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = deviceEnabled[d.name] !== false;
+    checkbox.addEventListener('change', () => {
+      deviceEnabled[d.name] = checkbox.checked;
+      row.classList.toggle('device-disabled', !checkbox.checked);
+      saveEnabledState();
+      updateCaptureBtn();
+    });
+    toggleLabel.appendChild(checkbox);
+
+    const slider = document.createElement('span');
+    slider.className = 'device-toggle-slider';
+    toggleLabel.appendChild(slider);
+
+    row.appendChild(toggleLabel);
     deviceListEl.appendChild(row);
   });
+  updateCaptureBtn();
+}
+
+function updateCaptureBtn() {
+  const count = getEnabledDeviceNames().length;
+  if (count === 0) {
+    captureBtn.disabled = true;
+    captureBtn.textContent = 'Select devices';
+  } else {
+    captureBtn.disabled = false;
+    captureBtn.textContent = count === currentDevices.length ? 'Capture All' : `Capture (${count})`;
+  }
 }
 
 function renderPresetList() {
@@ -51,16 +113,24 @@ function renderPresetList() {
   currentDevices.forEach((d, i) => {
     const item = document.createElement('div');
     item.className = 'preset-item';
-    item.innerHTML = `
-      <span class="preset-name">${d.name}</span>
-      <span class="preset-dims">${d.width}×${d.height} @${d.deviceScaleFactor}x</span>
-    `;
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'preset-name';
+    nameSpan.textContent = d.name;
+    item.appendChild(nameSpan);
+
+    const dims = document.createElement('span');
+    dims.className = 'preset-dims';
+    dims.textContent = `${d.width}\u00d7${d.height} @${d.deviceScaleFactor}x`;
+    item.appendChild(dims);
+
     const del = document.createElement('button');
     del.className = 'delete-btn';
-    del.textContent = '×';
+    del.textContent = '\u00d7';
     del.title = 'Remove';
     del.addEventListener('click', () => removePreset(i));
     item.appendChild(del);
+
     presetListEl.appendChild(item);
   });
 }
@@ -81,7 +151,9 @@ async function addPreset() {
   if (!name || !width || !height) return;
 
   currentDevices.push({ name, width, height, deviceScaleFactor: Math.min(3, Math.max(1, scale)) });
+  deviceEnabled[name] = true;
   await chrome.runtime.sendMessage({ type: 'saveDevices', devices: currentDevices });
+  await saveEnabledState();
   renderPresetList();
   renderDeviceList();
 
@@ -94,6 +166,9 @@ async function addPreset() {
 async function resetPresets() {
   const { devices } = await chrome.runtime.sendMessage({ type: 'resetDevices' });
   currentDevices = devices;
+  deviceEnabled = {};
+  for (const d of currentDevices) deviceEnabled[d.name] = true;
+  await saveEnabledState();
   renderPresetList();
   renderDeviceList();
 }
@@ -124,7 +199,10 @@ function importPresets(file) {
         height: Number(d.height),
         deviceScaleFactor: Number(d.deviceScaleFactor) || 1,
       }));
+      deviceEnabled = {};
+      for (const d of currentDevices) deviceEnabled[d.name] = true;
       await chrome.runtime.sendMessage({ type: 'saveDevices', devices: currentDevices });
+      await saveEnabledState();
       renderPresetList();
       renderDeviceList();
     } catch {
@@ -172,18 +250,18 @@ function renderState(state) {
     startPolling();
   } else if (state.status === 'done') {
     captureBtn.disabled = false;
-    captureBtn.textContent = 'Capture All';
+    updateCaptureBtn();
     progressEl.hidden = true;
     statusEl.hidden = false;
     statusEl.className = 'status success';
-    statusEl.innerHTML = 'Done! <a id="viewResultsLink">View Results →</a>';
+    statusEl.innerHTML = 'Done! <a id="viewResultsLink">View Results \u2192</a>';
     document.getElementById('viewResultsLink').addEventListener('click', () => {
       chrome.runtime.sendMessage({ type: 'openViewer' });
     });
     stopPolling();
   } else if (state.status === 'error') {
     captureBtn.disabled = false;
-    captureBtn.textContent = 'Capture All';
+    updateCaptureBtn();
     progressEl.hidden = true;
     statusEl.hidden = false;
     statusEl.className = 'status error';
@@ -191,7 +269,7 @@ function renderState(state) {
     stopPolling();
   } else {
     captureBtn.disabled = false;
-    captureBtn.textContent = 'Capture All';
+    updateCaptureBtn();
     progressEl.hidden = true;
     statusEl.hidden = true;
     stopPolling();
@@ -214,19 +292,22 @@ function stopPolling() {
 }
 
 captureBtn.addEventListener('click', async () => {
+  const enabledNames = getEnabledDeviceNames();
+  if (enabledNames.length === 0) return;
+
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
   if (!tab || !tab.url) {
     statusEl.hidden = false;
     statusEl.className = 'status error';
-    statusEl.textContent = 'アクティブなタブが見つかりません';
+    statusEl.textContent = '\u30a2\u30af\u30c6\u30a3\u30d6\u306a\u30bf\u30d6\u304c\u898b\u3064\u304b\u308a\u307e\u305b\u3093';
     return;
   }
 
   if (tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://') || tab.url.includes('chromewebstore.google.com')) {
     statusEl.hidden = false;
     statusEl.className = 'status error';
-    statusEl.textContent = 'このページはキャプチャできません';
+    statusEl.textContent = '\u3053\u306e\u30da\u30fc\u30b8\u306f\u30ad\u30e3\u30d7\u30c1\u30e3\u3067\u304d\u307e\u305b\u3093';
     return;
   }
 
@@ -241,6 +322,7 @@ captureBtn.addEventListener('click', async () => {
     type: 'startCapture',
     tabId: tab.id,
     fullPage: fullPageToggle.checked,
+    enabledDevices: enabledNames,
   });
 
   startPolling();
