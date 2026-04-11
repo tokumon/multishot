@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MultiShot",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Capture screenshots at multiple device sizes with one click",
   "permissions": ["debugger", "activeTab", "storage"],
   "host_permissions": ["<all_urls>"],

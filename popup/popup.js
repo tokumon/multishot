@@ -2,6 +2,10 @@ document.addEventListener('DOMContentLoaded', main);
 
 function main() {
 
+const ids = ['captureBtn','fullPageToggle','deviceList','mainView','settingsView','settingsBtn','backBtn','presetList','addPresetBtn','resetPresetsBtn'];
+for (const id of ids) {
+  if (!document.getElementById(id)) console.error('MultiShot: missing element #' + id);
+}
 const captureBtn = document.getElementById('captureBtn');
 const fullPageToggle = document.getElementById('fullPageToggle');
 const deviceListEl = document.getElementById('deviceList');
@@ -12,6 +16,10 @@ const backBtn = document.getElementById('backBtn');
 const presetListEl = document.getElementById('presetList');
 const addPresetBtn = document.getElementById('addPresetBtn');
 const resetPresetsBtn = document.getElementById('resetPresetsBtn');
+if (!settingsBtn || !backBtn || !addPresetBtn || !resetPresetsBtn || !captureBtn) {
+  console.error('MultiShot: critical elements missing, aborting');
+  return;
+}
 
 let pollInterval = null;
 let currentDevices = [];
