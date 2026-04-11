@@ -84,14 +84,17 @@ async function sendCommand(tabId, method, params = {}) {
   return chrome.debugger.sendCommand({ tabId }, method, params);
 }
 
-// Wait for page to stabilize after viewport change.
-// 1. Wait for network idle (no pending requests for 500ms)
-// 2. Wait for DOM dimensions to stop changing
-// 3. Fallback timeout of 5 seconds
+// Wait for page to fully load and stabilize after reload.
+// 1. Wait for Page.loadEventFired
+// 2. Wait for network idle (no pending requests for 500ms)
+// 3. Wait for DOM dimensions to stop changing
+// 4. Fallback timeout of 10 seconds
 async function waitForPageStable(tabId) {
+  await sendCommand(tabId, 'Page.enable');
   await sendCommand(tabId, 'Network.enable');
 
-  const settled = await new Promise(resolve => {
+  await new Promise(resolve => {
+    let pageLoaded = false;
     let pendingRequests = 0;
     let idleTimer = null;
     let resolved = false;
@@ -105,7 +108,8 @@ async function waitForPageStable(tabId) {
       resolve();
     };
 
-    const resetIdle = () => {
+    const trySettle = () => {
+      if (!pageLoaded) return;
       clearTimeout(idleTimer);
       if (pendingRequests <= 0) {
         idleTimer = setTimeout(finish, 500);
@@ -114,33 +118,31 @@ async function waitForPageStable(tabId) {
 
     const handler = (source, method) => {
       if (source.tabId !== tabId) return;
-      if (method === 'Network.requestWillBeSent') {
+
+      if (method === 'Page.loadEventFired') {
+        pageLoaded = true;
+        trySettle();
+      } else if (method === 'Network.requestWillBeSent') {
         pendingRequests++;
         clearTimeout(idleTimer);
       } else if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') {
         pendingRequests = Math.max(0, pendingRequests - 1);
-        resetIdle();
+        trySettle();
       }
     };
 
     chrome.debugger.onEvent.addListener(handler);
 
-    // Start idle timer immediately (some viewport changes don't trigger network)
-    resetIdle();
-
-    // Fallback: max 5 seconds
-    const fallback = setTimeout(finish, 5000);
+    const fallback = setTimeout(finish, 10000);
   });
 
-  try {
-    await sendCommand(tabId, 'Network.disable');
-  } catch {}
+  try { await sendCommand(tabId, 'Page.disable'); } catch {}
+  try { await sendCommand(tabId, 'Network.disable'); } catch {}
 
-  // Additional: wait for layout to stabilize by checking document height
-  // Poll until document height is stable for 200ms
+  // Wait for layout to stabilize (document height stops changing)
   let lastHeight = -1;
   let stableCount = 0;
-  for (let i = 0; i < 15; i++) {
+  for (let i = 0; i < 10; i++) {
     try {
       const result = await sendCommand(tabId, 'Runtime.evaluate', {
         expression: 'document.documentElement.scrollHeight',
@@ -155,7 +157,7 @@ async function waitForPageStable(tabId) {
         lastHeight = height;
       }
     } catch { break; }
-    await new Promise(r => setTimeout(r, 150));
+    await new Promise(r => setTimeout(r, 200));
   }
 }
 
@@ -227,7 +229,11 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
         mobile: device.width < 768,
       });
 
-      // Wait for network idle + DOM height stable
+      // Reload the page at the new viewport size so the SPA
+      // initializes its responsive layout from scratch.
+      await sendCommand(tabId, 'Page.reload', { ignoreCache: false });
+
+      // Wait for load + network idle + DOM stable
       await waitForPageStable(tabId);
 
       await sendCommand(tabId, 'Runtime.evaluate', {
