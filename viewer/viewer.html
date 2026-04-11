@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>MultiShot - Comparison View</title>
+  <link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+  <header class="toolbar">
+    <h1 class="toolbar-title">MultiShot</h1>
+    <div class="toolbar-meta">
+      <span id="capturedUrl" class="meta-url"></span>
+      <span id="capturedTime" class="meta-time"></span>
+    </div>
+  </header>
+
+  <main id="comparison" class="comparison">
+    <div class="loading" id="loading">
+      <div class="loading-columns">
+        <div class="skeleton-col"><div class="skeleton"></div><span>Desktop</span></div>
+        <div class="skeleton-col"><div class="skeleton"></div><span>Tablet</span></div>
+        <div class="skeleton-col"><div class="skeleton"></div><span>Mobile</span></div>
+      </div>
+      <p class="loading-text">Loading screenshots...</p>
+    </div>
+  </main>
+
+  <div id="modal" class="modal">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <img id="modalImg" class="modal-img" alt="">
+      <div class="modal-info" id="modalInfo"></div>
+      <button class="modal-close" aria-label="Close">&times;</button>
+      <button class="modal-nav modal-prev" aria-label="Previous">&#8249;</button>
+      <button class="modal-nav modal-next" aria-label="Next">&#8250;</button>
+    </div>
+  </div>
+
+  <script src="viewer.js"></script>
+</body>
+</html>

@@ -1,0 +1,196 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  width: 320px;
+  background: #1e1e1e;
+  color: #e0e0e0;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  padding: 16px;
+}
+
+.header {
+  margin-bottom: 16px;
+}
+
+.header h1 {
+  font-size: 16px;
+  font-weight: 600;
+  color: #4fc3f7;
+  letter-spacing: 0.5px;
+}
+
+.device-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.device-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: #2d2d2d;
+  border-radius: 4px;
+}
+
+.device-icon {
+  font-size: 14px;
+  width: 20px;
+  text-align: center;
+}
+
+.device-name {
+  flex: 1;
+  font-weight: 500;
+}
+
+.device-size {
+  font-family: 'SF Mono', 'Consolas', 'Fira Code', monospace;
+  font-size: 11px;
+  color: #999;
+}
+
+.device-scale {
+  font-family: 'SF Mono', 'Consolas', 'Fira Code', monospace;
+  font-size: 10px;
+  color: #666;
+  width: 28px;
+  text-align: right;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  margin-bottom: 12px;
+  border-top: 1px solid #333;
+  border-bottom: 1px solid #333;
+}
+
+.toggle-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.toggle-label input {
+  display: none;
+}
+
+.toggle-slider {
+  width: 36px;
+  height: 20px;
+  background: #555;
+  border-radius: 10px;
+  position: relative;
+  transition: background 0.2s;
+}
+
+.toggle-slider::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  background: #e0e0e0;
+  border-radius: 50%;
+  transition: transform 0.2s;
+}
+
+.toggle-label input:checked + .toggle-slider {
+  background: #4fc3f7;
+}
+
+.toggle-label input:checked + .toggle-slider::after {
+  transform: translateX(16px);
+}
+
+.toggle-hint {
+  font-size: 10px;
+  color: #666;
+}
+
+.capture-btn {
+  width: 100%;
+  padding: 10px;
+  background: #4fc3f7;
+  color: #1e1e1e;
+  border: none;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, opacity 0.2s;
+}
+
+.capture-btn:hover {
+  background: #81d4fa;
+}
+
+.capture-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.progress {
+  margin-top: 12px;
+}
+
+.progress-text {
+  font-size: 12px;
+  color: #999;
+  margin-bottom: 6px;
+}
+
+.progress-bar {
+  height: 3px;
+  background: #333;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: #4fc3f7;
+  border-radius: 2px;
+  transition: width 0.3s;
+  width: 0%;
+}
+
+.status {
+  margin-top: 12px;
+  font-size: 12px;
+  padding: 8px;
+  border-radius: 4px;
+}
+
+.status.error {
+  background: rgba(239, 83, 80, 0.15);
+  color: #ef5350;
+}
+
+.status.success {
+  background: rgba(102, 187, 106, 0.15);
+  color: #66bb6a;
+}
+
+.status a {
+  color: #4fc3f7;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.status a:hover {
+  text-decoration: underline;
+}

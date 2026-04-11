@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "MultiShot",
+  "version": "1.0.0",
+  "description": "Capture screenshots at multiple device sizes with one click",
+  "permissions": ["debugger", "activeTab", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background/service-worker.js"
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
+}

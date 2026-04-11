@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="header">
+    <h1>MultiShot</h1>
+  </div>
+
+  <div class="device-list">
+    <div class="device-row">
+      <span class="device-icon">🖥</span>
+      <span class="device-name">Desktop</span>
+      <span class="device-size">1920×1080</span>
+      <span class="device-scale">@1x</span>
+    </div>
+    <div class="device-row">
+      <span class="device-icon">📱</span>
+      <span class="device-name">Tablet</span>
+      <span class="device-size">768×1024</span>
+      <span class="device-scale">@2x</span>
+    </div>
+    <div class="device-row">
+      <span class="device-icon">📱</span>
+      <span class="device-name">Mobile</span>
+      <span class="device-size">375×812</span>
+      <span class="device-scale">@3x</span>
+    </div>
+  </div>
+
+  <div class="toggle-row">
+    <label class="toggle-label" for="fullPageToggle">
+      <span>Full Page</span>
+      <input type="checkbox" id="fullPageToggle">
+      <span class="toggle-slider"></span>
+    </label>
+    <span class="toggle-hint">scale auto @1x</span>
+  </div>
+
+  <button id="captureBtn" class="capture-btn" aria-label="Capture all device screenshots">
+    Capture All
+  </button>
+
+  <div id="progress" class="progress" hidden aria-live="polite">
+    <div class="progress-text" id="progressText"></div>
+    <div class="progress-bar">
+      <div class="progress-fill" id="progressFill"></div>
+    </div>
+  </div>
+
+  <div id="status" class="status" hidden></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
