@@ -88,6 +88,32 @@ async function sendCommand(tabId, method, params = {}) {
   return chrome.debugger.sendCommand({ tabId }, method, params);
 }
 
+// Inject a progress overlay into the page
+function progressScript(current, total, deviceName) {
+  return `(function() {
+    let bar = document.getElementById('__multishot_progress');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = '__multishot_progress';
+      bar.style.cssText = 'position:fixed;top:0;left:0;width:100%;z-index:2147483647;background:#1e1e1e;padding:8px 16px;display:flex;align-items:center;gap:12px;font-family:system-ui,sans-serif;font-size:13px;color:#e0e0e0;box-shadow:0 2px 8px rgba(0,0,0,0.5);';
+      document.documentElement.appendChild(bar);
+    }
+    const pct = Math.round(${current} / ${total} * 100);
+    bar.innerHTML = '<div style="color:#4fc3f7;font-weight:600;">MultiShot</div>' +
+      '<div style="flex:1;height:4px;background:#333;border-radius:2px;overflow:hidden;">' +
+        '<div style="height:100%;width:' + pct + '%;background:#4fc3f7;border-radius:2px;transition:width 0.3s;"></div>' +
+      '</div>' +
+      '<div style="white-space:nowrap;">${deviceName} ${current}/${total}</div>';
+  })();`;
+}
+
+function removeProgressScript() {
+  return `(function() {
+    const bar = document.getElementById('__multishot_progress');
+    if (bar) bar.remove();
+  })();`;
+}
+
 async function waitForPageStable(tabId) {
   await sendCommand(tabId, 'Page.enable');
   await sendCommand(tabId, 'Network.enable');
@@ -96,6 +122,7 @@ async function waitForPageStable(tabId) {
     let pageLoaded = false;
     let pendingRequests = 0;
     let idleTimer = null;
+    let minWaitDone = false;
     let resolved = false;
 
     const finish = () => {
@@ -108,10 +135,10 @@ async function waitForPageStable(tabId) {
     };
 
     const trySettle = () => {
-      if (!pageLoaded) return;
+      if (!pageLoaded || !minWaitDone) return;
       clearTimeout(idleTimer);
       if (pendingRequests <= 0) {
-        idleTimer = setTimeout(finish, 500);
+        idleTimer = setTimeout(finish, 800);
       }
     };
 
@@ -119,7 +146,12 @@ async function waitForPageStable(tabId) {
       if (source.tabId !== tabId) return;
       if (method === 'Page.loadEventFired') {
         pageLoaded = true;
-        trySettle();
+        // Wait at least 1.5s after load before accepting idle.
+        // SPAs need time to initialize and start fetching content.
+        setTimeout(() => {
+          minWaitDone = true;
+          trySettle();
+        }, 1500);
       } else if (method === 'Network.requestWillBeSent') {
         pendingRequests++;
         clearTimeout(idleTimer);
@@ -130,7 +162,7 @@ async function waitForPageStable(tabId) {
     };
 
     chrome.debugger.onEvent.addListener(handler);
-    const fallback = setTimeout(finish, 10000);
+    const fallback = setTimeout(finish, 15000);
   });
 
   try { await sendCommand(tabId, 'Page.disable'); } catch {}
@@ -148,13 +180,13 @@ async function waitForPageStable(tabId) {
       const height = result.result.value;
       if (height === lastHeight) {
         stableCount++;
-        if (stableCount >= 2) break;
+        if (stableCount >= 3) break;
       } else {
         stableCount = 0;
         lastHeight = height;
       }
     } catch { break; }
-    await new Promise(r => setTimeout(r, 200));
+    await new Promise(r => setTimeout(r, 300));
   }
 }
 
@@ -250,21 +282,38 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
       await sendCommand(tabId, 'Page.reload', { ignoreCache: false });
       await waitForPageStable(tabId);
 
+      // Show progress overlay
       await sendCommand(tabId, 'Runtime.evaluate', {
-        expression: disableStickyAndLazyScript(),
-        awaitPromise: true,
+        expression: progressScript(i + 1, devices.length, device.name),
       });
 
-      await new Promise(r => setTimeout(r, 200));
+      // Only disable sticky/lazy in full-page mode.
+      // In viewport mode, fixed elements hidden off-screen (e.g. mobile
+      // sidebar at left:-250px) would become visible if changed to relative.
+      if (fullPage) {
+        await sendCommand(tabId, 'Runtime.evaluate', {
+          expression: disableStickyAndLazyScript(),
+          awaitPromise: true,
+        });
+        await new Promise(r => setTimeout(r, 200));
+      }
+
+      // Remove progress bar right before capture
+      await sendCommand(tabId, 'Runtime.evaluate', {
+        expression: removeProgressScript(),
+      });
+      await new Promise(r => setTimeout(r, 100));
 
       const screenshot = await sendCommand(tabId, 'Page.captureScreenshot', {
         format: 'png',
         captureBeyondViewport: fullPage,
       });
 
-      await sendCommand(tabId, 'Runtime.evaluate', {
-        expression: restoreStickyScript(),
-      });
+      if (fullPage) {
+        await sendCommand(tabId, 'Runtime.evaluate', {
+          expression: restoreStickyScript(),
+        });
+      }
 
       results.push({
         name: device.name,
