@@ -92,6 +92,37 @@ function updateProgress(current, total, deviceName) {
   updateBadge(`${current}/${total}`);
 }
 
+function injectProgressBar(current, total, deviceName) {
+  const pct = Math.round(current / total * 100);
+  return `(function() {
+    let c = document.getElementById('__ms_progress');
+    if (!c) {
+      c = document.createElement('div');
+      c.id = '__ms_progress';
+      c.style.cssText = 'position:fixed;top:0;left:0;width:100%;z-index:2147483647;font-family:system-ui,sans-serif;pointer-events:none;';
+      c.innerHTML = '<div style="background:#1a1a1a;padding:6px 16px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #333;">'
+        + '<div style="color:#4fc3f7;font-weight:700;font-size:12px;">MultiShot</div>'
+        + '<div style="flex:1;height:3px;background:#333;border-radius:2px;overflow:hidden;">'
+        +   '<div id="__ms_fill" style="height:100%;background:#4fc3f7;border-radius:2px;transition:width 0.4s ease;width:0%;"></div>'
+        + '</div>'
+        + '<div id="__ms_label" style="color:#999;font-size:11px;white-space:nowrap;min-width:100px;text-align:right;"></div>'
+        + '</div>';
+      document.documentElement.appendChild(c);
+    }
+    const fill = document.getElementById('__ms_fill');
+    const label = document.getElementById('__ms_label');
+    if (fill) fill.style.width = '${pct}%';
+    if (label) label.textContent = 'Capturing ${deviceName}... ${current}/${total}';
+  })();`;
+}
+
+function removeProgressBar() {
+  return `(function() {
+    const c = document.getElementById('__ms_progress');
+    if (c) c.remove();
+  })();`;
+}
+
 async function waitForPageStable(tabId) {
   await sendCommand(tabId, 'Page.enable');
   await sendCommand(tabId, 'Network.enable');
@@ -124,12 +155,12 @@ async function waitForPageStable(tabId) {
       if (source.tabId !== tabId) return;
       if (method === 'Page.loadEventFired') {
         pageLoaded = true;
-        // Wait at least 1s after load before accepting idle.
+        // Wait at least 800ms after load before accepting idle.
         // SPAs need time to initialize and start fetching content.
         setTimeout(() => {
           minWaitDone = true;
           trySettle();
-        }, 1000);
+        }, 800);
       } else if (method === 'Network.requestWillBeSent') {
         pendingRequests++;
         clearTimeout(idleTimer);
@@ -263,6 +294,13 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
       updateProgress(i + 1, devices.length, device.name);
       await waitForPageStable(tabId);
 
+      // Show progress overlay on the loaded page
+      try {
+        await sendCommand(tabId, 'Runtime.evaluate', {
+          expression: injectProgressBar(i + 1, devices.length, device.name),
+        });
+      } catch {}
+
       // Only disable sticky/lazy in full-page mode.
       if (fullPage) {
         await sendCommand(tabId, 'Runtime.evaluate', {
@@ -271,6 +309,14 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
         });
         await new Promise(r => setTimeout(r, 200));
       }
+
+      // Remove progress bar before capture
+      try {
+        await sendCommand(tabId, 'Runtime.evaluate', {
+          expression: removeProgressBar(),
+        });
+      } catch {}
+      await new Promise(r => setTimeout(r, 50));
 
       const screenshot = await sendCommand(tabId, 'Page.captureScreenshot', {
         format: 'png',
