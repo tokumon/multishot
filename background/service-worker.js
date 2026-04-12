@@ -144,9 +144,6 @@ function removeProgressBar() {
 }
 
 async function waitForPageStable(tabId, progressInfo) {
-  await sendCommand(tabId, 'Page.enable');
-  await sendCommand(tabId, 'Network.enable');
-
   await new Promise(resolve => {
     let pageLoaded = false;
     let pendingRequests = 0;
@@ -197,9 +194,6 @@ async function waitForPageStable(tabId, progressInfo) {
     chrome.debugger.onEvent.addListener(handler);
     const fallback = setTimeout(finish, 10000);
   });
-
-  try { await sendCommand(tabId, 'Page.disable'); } catch {}
-  try { await sendCommand(tabId, 'Network.disable'); } catch {}
 
   // Wait for DOM height to stabilize
   let lastHeight = -1;
@@ -276,6 +270,12 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
     }
   };
   chrome.debugger.onDetach.addListener(onDetach);
+
+  // Enable Page/Network events once for the entire capture session
+  try {
+    await sendCommand(tabId, 'Page.enable');
+    await sendCommand(tabId, 'Network.enable');
+  } catch {}
 
   const results = [];
 
@@ -366,6 +366,8 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
   }
 
   // Restore original state
+  try { await sendCommand(tabId, 'Page.disable'); } catch {}
+  try { await sendCommand(tabId, 'Network.disable'); } catch {}
   try { await sendCommand(tabId, 'Emulation.clearDeviceMetricsOverride'); } catch {}
   try { await sendCommand(tabId, 'Emulation.setUserAgentOverride', { userAgent: '' }); } catch {}
   try { await chrome.debugger.detach({ tabId }); } catch {}
