@@ -99,30 +99,33 @@ function injectProgressBar(current, total, deviceName) {
     var s = document.createElement('style');
     s.id = '__ms_style';
     s.textContent = \`
-      @keyframes __ms_shimmer {
-        0% { transform: translateX(-100%); }
-        100% { transform: translateX(200%); }
+      @keyframes __ms_sweep {
+        0% { left: -40%; }
+        100% { left: 100%; }
       }
-      @keyframes __ms_pulse {
-        0%, 100% { opacity: 0.7; }
-        50% { opacity: 1; }
+      @keyframes __ms_glow {
+        0%, 100% { box-shadow: 0 0 8px rgba(79,195,247,0.3); }
+        50% { box-shadow: 0 0 20px rgba(79,195,247,0.6), 0 0 40px rgba(79,195,247,0.2); }
+      }
+      @keyframes __ms_fadein {
+        from { opacity:0; transform:translate(-50%,-8px); }
+        to { opacity:1; transform:translate(-50%,0); }
       }
     \`;
     document.head.appendChild(s);
 
     var c = document.createElement('div');
     c.id = '__ms_progress';
-    c.style.cssText = 'position:fixed;top:0;left:0;width:100%;z-index:2147483647;pointer-events:none;';
+    c.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;animation:__ms_fadein 0.3s ease;animation:__ms_glow 2s ease-in-out infinite;';
     c.innerHTML =
-      '<div style="height:3px;background:#1a1a1a;overflow:hidden;position:relative;">'
-      + '<div style="height:100%;width:${pct}%;background:#4fc3f7;transition:width 0.4s ease;position:relative;overflow:hidden;">'
-      +   '<div style="position:absolute;top:0;left:0;width:50%;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.3),transparent);animation:__ms_shimmer 1.2s infinite;"></div>'
+      '<div style="background:rgba(18,18,18,0.95);border:1px solid rgba(79,195,247,0.3);border-radius:20px;padding:6px 16px;display:flex;align-items:center;gap:10px;font-family:system-ui,sans-serif;backdrop-filter:blur(8px);white-space:nowrap;">'
+      + '<div style="color:#4fc3f7;font-weight:700;font-size:11px;">MultiShot</div>'
+      + '<div style="width:60px;height:4px;background:#333;border-radius:2px;overflow:hidden;position:relative;">'
+      +   '<div style="height:100%;width:${pct}%;background:#4fc3f7;border-radius:2px;transition:width 0.4s ease;"></div>'
+      +   '<div style="position:absolute;top:0;left:-40%;width:40%;height:100%;background:linear-gradient(90deg,transparent,rgba(79,195,247,0.8),transparent);animation:__ms_sweep 0.8s linear infinite;"></div>'
       + '</div>'
-      + '</div>'
-      + '<div style="background:rgba(26,26,26,0.95);padding:4px 12px;display:flex;align-items:center;gap:8px;font-family:system-ui,sans-serif;backdrop-filter:blur(4px);">'
-      + '<div style="color:#4fc3f7;font-weight:700;font-size:11px;animation:__ms_pulse 1.5s ease-in-out infinite;">MultiShot</div>'
-      + '<div style="color:#888;font-size:10px;">${deviceName}</div>'
-      + '<div style="color:#666;font-size:10px;margin-left:auto;">${current} / ${total}</div>'
+      + '<div style="color:#aaa;font-size:11px;">${deviceName}</div>'
+      + '<div style="color:#666;font-size:11px;">${current}/${total}</div>'
       + '</div>';
     document.documentElement.appendChild(c);
   })();`;
