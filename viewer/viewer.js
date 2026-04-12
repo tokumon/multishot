@@ -29,6 +29,10 @@ async function init() {
       ? new Date(meta.timestamp).toLocaleString()
       : '';
 
+    // Set tab title to site name for easy identification
+    const siteLabel = meta.title || getHostname() || 'MultiShot';
+    document.title = `${siteLabel} - MultiShot`;
+
     renderComparison();
     toolbarActions.hidden = false;
   } catch (e) {
