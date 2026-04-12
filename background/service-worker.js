@@ -123,7 +123,7 @@ function removeProgressBar() {
   })();`;
 }
 
-async function waitForPageStable(tabId) {
+async function waitForPageStable(tabId, progressInfo) {
   await sendCommand(tabId, 'Page.enable');
   await sendCommand(tabId, 'Network.enable');
 
@@ -155,8 +155,12 @@ async function waitForPageStable(tabId) {
       if (source.tabId !== tabId) return;
       if (method === 'Page.loadEventFired') {
         pageLoaded = true;
-        // Wait at least 800ms after load before accepting idle.
-        // SPAs need time to initialize and start fetching content.
+        // Inject progress bar as soon as DOM is ready
+        if (progressInfo) {
+          sendCommand(tabId, 'Runtime.evaluate', {
+            expression: injectProgressBar(progressInfo.current, progressInfo.total, progressInfo.deviceName),
+          }).catch(() => {});
+        }
         setTimeout(() => {
           minWaitDone = true;
           trySettle();
@@ -292,14 +296,9 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
       // Reload so the page fetches the correct version for this device
       await sendCommand(tabId, 'Page.reload', { ignoreCache: false });
       updateProgress(i + 1, devices.length, device.name);
-      await waitForPageStable(tabId);
-
-      // Show progress overlay on the loaded page
-      try {
-        await sendCommand(tabId, 'Runtime.evaluate', {
-          expression: injectProgressBar(i + 1, devices.length, device.name),
-        });
-      } catch {}
+      await waitForPageStable(tabId, {
+        current: i + 1, total: devices.length, deviceName: device.name,
+      });
 
       // Only disable sticky/lazy in full-page mode.
       if (fullPage) {
@@ -307,16 +306,12 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
           expression: disableStickyAndLazyScript(),
           awaitPromise: true,
         });
-        await new Promise(r => setTimeout(r, 200));
       }
 
-      // Remove progress bar before capture
+      // Remove progress bar + brief settle before capture
       try {
-        await sendCommand(tabId, 'Runtime.evaluate', {
-          expression: removeProgressBar(),
-        });
+        await sendCommand(tabId, 'Runtime.evaluate', { expression: removeProgressBar() });
       } catch {}
-      await new Promise(r => setTimeout(r, 50));
 
       const screenshot = await sendCommand(tabId, 'Page.captureScreenshot', {
         format: 'png',
