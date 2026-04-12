@@ -221,12 +221,17 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
       const scaleFactor = fullPage ? 1 : (device.deviceScaleFactor || 1);
       const isMobile = device.mobile !== undefined ? device.mobile : device.width < 768;
 
-      // Set viewport + mobile flag
+      // Set viewport + screen size + mobile flag
       await sendCommand(tabId, 'Emulation.setDeviceMetricsOverride', {
         width: device.width,
         height: device.height,
         deviceScaleFactor: scaleFactor,
         mobile: isMobile,
+        screenWidth: device.width,
+        screenHeight: device.height,
+        screenOrientation: device.width > device.height
+          ? { angle: 0, type: 'landscapePrimary' }
+          : { angle: 0, type: 'portraitPrimary' },
       });
 
       // Set User-Agent so the server returns mobile/tablet HTML
