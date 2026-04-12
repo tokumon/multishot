@@ -92,41 +92,44 @@ function updateProgress(current, total, deviceName) {
   updateBadge(`${current}/${total}`);
 }
 
-function injectProgressBar(current, total, deviceName) {
-  const pct = Math.round(current / total * 100);
+function injectProgressBar(current, total, deviceName, siteName) {
   return `(function() {
     if (document.getElementById('__ms_style')) return;
     var s = document.createElement('style');
     s.id = '__ms_style';
     s.textContent = \`
-      @keyframes __ms_sweep {
-        0% { left: -40%; }
-        100% { left: 100%; }
+      @keyframes __ms_border {
+        0% { border-color: rgba(79,195,247,0.2); }
+        50% { border-color: rgba(79,195,247,0.6); }
+        100% { border-color: rgba(79,195,247,0.2); }
       }
-      @keyframes __ms_glow {
-        0%, 100% { box-shadow: 0 0 8px rgba(79,195,247,0.3); }
-        50% { box-shadow: 0 0 20px rgba(79,195,247,0.6), 0 0 40px rgba(79,195,247,0.2); }
-      }
-      @keyframes __ms_fadein {
-        from { opacity:0; transform:translate(-50%,-8px); }
-        to { opacity:1; transform:translate(-50%,0); }
+      @keyframes __ms_dot {
+        0%, 20% { opacity: 0.2; }
+        50% { opacity: 1; }
+        80%, 100% { opacity: 0.2; }
       }
     \`;
     document.head.appendChild(s);
 
     var c = document.createElement('div');
     c.id = '__ms_progress';
-    c.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;animation:__ms_fadein 0.3s ease;animation:__ms_glow 2s ease-in-out infinite;';
+    c.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;';
     c.innerHTML =
-      '<div style="background:rgba(18,18,18,0.95);border:1px solid rgba(79,195,247,0.3);border-radius:20px;padding:6px 16px;display:flex;align-items:center;gap:10px;font-family:system-ui,sans-serif;backdrop-filter:blur(8px);white-space:nowrap;">'
+      '<div style="background:#111;border:1.5px solid rgba(79,195,247,0.3);border-radius:20px;padding:6px 14px;display:flex;align-items:center;gap:8px;font-family:system-ui,sans-serif;white-space:nowrap;animation:__ms_border 1.5s ease-in-out infinite;">'
       + '<div style="color:#4fc3f7;font-weight:700;font-size:11px;">MultiShot</div>'
-      + '<div style="width:60px;height:4px;background:#333;border-radius:2px;overflow:hidden;position:relative;">'
-      +   '<div style="height:100%;width:${pct}%;background:#4fc3f7;border-radius:2px;transition:width 0.4s ease;"></div>'
-      +   '<div style="position:absolute;top:0;left:-40%;width:40%;height:100%;background:linear-gradient(90deg,transparent,rgba(79,195,247,0.8),transparent);animation:__ms_sweep 0.8s linear infinite;"></div>'
+      + '<div style="color:#555;font-size:11px;">|</div>'
+      + '<div style="color:#ccc;font-size:11px;">${deviceName}</div>'
+      + '<div style="display:flex;gap:3px;align-items:center;">'
+      +   '<span style="width:4px;height:4px;border-radius:50%;background:#4fc3f7;animation:__ms_dot 1s ease-in-out infinite;animation-delay:0s;"></span>'
+      +   '<span style="width:4px;height:4px;border-radius:50%;background:#4fc3f7;animation:__ms_dot 1s ease-in-out infinite;animation-delay:0.2s;"></span>'
+      +   '<span style="width:4px;height:4px;border-radius:50%;background:#4fc3f7;animation:__ms_dot 1s ease-in-out infinite;animation-delay:0.4s;"></span>'
       + '</div>'
-      + '<div style="color:#aaa;font-size:11px;">${deviceName}</div>'
-      + '<div style="color:#666;font-size:11px;">${current}/${total}</div>'
-      + '</div>';
+      + '<div style="color:#666;font-size:10px;">${current}/${total}</div>'
+      + '</div>'
+      + '<div style="text-align:center;margin-top:4px;">'
+      + '<div style="display:inline-block;background:#111;border-radius:10px;padding:2px 10px;font-family:system-ui,sans-serif;font-size:9px;color:#555;">'
+      + '${siteName ? siteName + " をキャプチャ中 · " : ""}このタブは操作しないでください'
+      + '</div></div>';
     document.documentElement.appendChild(c);
   })();`;
 }
@@ -175,7 +178,7 @@ async function waitForPageStable(tabId, progressInfo) {
         // Inject progress bar as soon as DOM is ready
         if (progressInfo) {
           sendCommand(tabId, 'Runtime.evaluate', {
-            expression: injectProgressBar(progressInfo.current, progressInfo.total, progressInfo.deviceName),
+            expression: injectProgressBar(progressInfo.current, progressInfo.total, progressInfo.deviceName, progressInfo.siteName || ''),
           }).catch(() => {});
         }
         setTimeout(() => {
@@ -313,8 +316,10 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
       // Reload so the page fetches the correct version for this device
       await sendCommand(tabId, 'Page.reload', { ignoreCache: false });
       updateProgress(i + 1, devices.length, device.name);
+      let siteName = '';
+      try { siteName = new URL(targetUrl).hostname; } catch {}
       await waitForPageStable(tabId, {
-        current: i + 1, total: devices.length, deviceName: device.name,
+        current: i + 1, total: devices.length, deviceName: device.name, siteName,
       });
 
       // Only disable sticky/lazy in full-page mode.
