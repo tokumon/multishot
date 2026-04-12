@@ -95,31 +95,45 @@ function updateProgress(current, total, deviceName) {
 function injectProgressBar(current, total, deviceName) {
   const pct = Math.round(current / total * 100);
   return `(function() {
-    let c = document.getElementById('__ms_progress');
-    if (!c) {
-      c = document.createElement('div');
-      c.id = '__ms_progress';
-      c.style.cssText = 'position:fixed;top:0;left:0;width:100%;z-index:2147483647;font-family:system-ui,sans-serif;pointer-events:none;';
-      c.innerHTML = '<div style="background:#1a1a1a;padding:6px 16px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #333;">'
-        + '<div style="color:#4fc3f7;font-weight:700;font-size:12px;">MultiShot</div>'
-        + '<div style="flex:1;height:3px;background:#333;border-radius:2px;overflow:hidden;">'
-        +   '<div id="__ms_fill" style="height:100%;background:#4fc3f7;border-radius:2px;transition:width 0.4s ease;width:0%;"></div>'
-        + '</div>'
-        + '<div id="__ms_label" style="color:#999;font-size:11px;white-space:nowrap;min-width:100px;text-align:right;"></div>'
-        + '</div>';
-      document.documentElement.appendChild(c);
-    }
-    const fill = document.getElementById('__ms_fill');
-    const label = document.getElementById('__ms_label');
-    if (fill) fill.style.width = '${pct}%';
-    if (label) label.textContent = 'Capturing ${deviceName}... ${current}/${total}';
+    if (document.getElementById('__ms_style')) return;
+    var s = document.createElement('style');
+    s.id = '__ms_style';
+    s.textContent = \`
+      @keyframes __ms_shimmer {
+        0% { transform: translateX(-100%); }
+        100% { transform: translateX(200%); }
+      }
+      @keyframes __ms_pulse {
+        0%, 100% { opacity: 0.7; }
+        50% { opacity: 1; }
+      }
+    \`;
+    document.head.appendChild(s);
+
+    var c = document.createElement('div');
+    c.id = '__ms_progress';
+    c.style.cssText = 'position:fixed;top:0;left:0;width:100%;z-index:2147483647;pointer-events:none;';
+    c.innerHTML =
+      '<div style="height:3px;background:#1a1a1a;overflow:hidden;position:relative;">'
+      + '<div style="height:100%;width:${pct}%;background:#4fc3f7;transition:width 0.4s ease;position:relative;overflow:hidden;">'
+      +   '<div style="position:absolute;top:0;left:0;width:50%;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.3),transparent);animation:__ms_shimmer 1.2s infinite;"></div>'
+      + '</div>'
+      + '</div>'
+      + '<div style="background:rgba(26,26,26,0.95);padding:4px 12px;display:flex;align-items:center;gap:8px;font-family:system-ui,sans-serif;backdrop-filter:blur(4px);">'
+      + '<div style="color:#4fc3f7;font-weight:700;font-size:11px;animation:__ms_pulse 1.5s ease-in-out infinite;">MultiShot</div>'
+      + '<div style="color:#888;font-size:10px;">${deviceName}</div>'
+      + '<div style="color:#666;font-size:10px;margin-left:auto;">${current} / ${total}</div>'
+      + '</div>';
+    document.documentElement.appendChild(c);
   })();`;
 }
 
 function removeProgressBar() {
   return `(function() {
-    const c = document.getElementById('__ms_progress');
+    var c = document.getElementById('__ms_progress');
+    var s = document.getElementById('__ms_style');
     if (c) c.remove();
+    if (s) s.remove();
   })();`;
 }
 
