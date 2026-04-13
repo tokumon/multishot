@@ -46,6 +46,56 @@ function updateBadge(text) {
 
 // --- Page scripts ---
 
+// Pre-scroll the page to trigger IntersectionObserver-based lazy loading,
+// then scroll back to top. Awaits all in-flight images.
+// Returns a Promise so the debugger's awaitPromise:true can wait for it.
+function preScrollScript() {
+  return `(async function() {
+    const html = document.documentElement;
+    const body = document.body;
+    const getHeight = () => Math.max(html.scrollHeight, body ? body.scrollHeight : 0);
+    const origScroll = html.style.scrollBehavior;
+    html.style.scrollBehavior = 'auto';
+    const origY = window.scrollY;
+
+    const viewportH = window.innerHeight;
+    let y = 0;
+    let steps = 0;
+    // Scroll through the page, with short waits between steps
+    while (steps < 40) {
+      y += viewportH * 0.9;
+      const h = getHeight();
+      if (y >= h) {
+        window.scrollTo(0, h);
+        await new Promise(r => setTimeout(r, 150));
+        const newH = getHeight();
+        if (newH > h + 20) continue; // page grew
+        break;
+      }
+      window.scrollTo(0, y);
+      await new Promise(r => setTimeout(r, 80));
+      steps++;
+    }
+
+    // Wait briefly for pending images (max 1s)
+    const pending = Array.from(document.images).filter(img => !img.complete);
+    if (pending.length > 0) {
+      await Promise.race([
+        Promise.all(pending.map(img => new Promise(r => {
+          img.addEventListener('load', r, { once: true });
+          img.addEventListener('error', r, { once: true });
+        }))),
+        new Promise(r => setTimeout(r, 1000)),
+      ]);
+    }
+
+    // Restore scroll
+    window.scrollTo(0, 0);
+    html.style.scrollBehavior = origScroll;
+    window.__ms_origScrollY = origY;
+  })();`;
+}
+
 function disableStickyAndLazyScript() {
   return `(function() {
     document.querySelectorAll('*').forEach(el => {
@@ -369,11 +419,13 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
         updateProgress(i + 1, devices.length, device.name);
 
         if (fullPage) {
-          // Full page mode: reload so the SPA initializes at the new viewport,
-          // then wait for stability, then handle sticky/lazy elements.
-          await sendCommand(tabId, 'Page.reload', { ignoreCache: false });
-          await waitForPageStable(tabId, {
-            current: i + 1, total: devices.length, deviceName: device.name, siteName, render,
+          // Full page mode: skip reload. Use pre-scroll to trigger lazy-loaded
+          // images, then captureBeyondViewport for full page capture.
+          currentStep = 'コンテンツ読み込み中';
+          render();
+          await sendCommand(tabId, 'Runtime.evaluate', {
+            expression: preScrollScript(),
+            awaitPromise: true,
           });
 
           currentStep = 'スクリーンショット撮影中(フルページ)';
@@ -384,9 +436,7 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
             awaitPromise: true,
           });
         } else {
-          // Visible mode: skip the reload entirely. setDeviceMetricsOverride
-          // already resized the viewport; CSS media queries have re-evaluated.
-          // Only wait briefly for layout to settle.
+          // Visible mode: brief settle after viewport change
           currentStep = 'スクリーンショット撮影中';
           render();
           await new Promise(r => setTimeout(r, 200));
@@ -437,11 +487,8 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
   try { await chrome.debugger.detach({ tabId }); } catch {}
   chrome.debugger.onDetach.removeListener(onDetach);
 
-  // Only reload in full-page mode. Visible mode doesn't break page state
-  // since we never reloaded mid-capture, so the original layout is intact.
-  if (fullPage) {
-    try { await chrome.tabs.reload(tabId); } catch {}
-  }
+  // No final reload needed: visible mode never touched the page state,
+  // and full-page mode uses pre-scroll which we restore programmatically.
 
   captureStore[captureId] = {
     results,
