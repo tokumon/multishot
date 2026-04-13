@@ -195,10 +195,10 @@ function removeProgressBar() {
 
 async function waitForPageStable(tabId, progressInfo) {
   await new Promise(resolve => {
-    let pageLoaded = false;
+    let dcFired = false;
     let pendingRequests = 0;
     let idleTimer = null;
-    let minWaitDone = false;
+    let minElapsed = false;
     let resolved = false;
 
     const finish = () => {
@@ -211,27 +211,28 @@ async function waitForPageStable(tabId, progressInfo) {
     };
 
     const trySettle = () => {
-      if (!pageLoaded || !minWaitDone) return;
+      if (!dcFired || !minElapsed) return;
       clearTimeout(idleTimer);
-      if (pendingRequests <= 0) {
-        idleTimer = setTimeout(finish, 300);
+      // Allow up to 2 pending requests (ignore analytics/tracking tails)
+      if (pendingRequests <= 2) {
+        idleTimer = setTimeout(finish, 100);
       }
     };
 
     const handler = (source, method) => {
       if (source.tabId !== tabId) return;
-      if (method === 'Page.loadEventFired') {
-        pageLoaded = true;
+      if (method === 'Page.domContentEventFired') {
+        // DOMContentLoaded fired — HTML is parsed, layout is ready
+        dcFired = true;
         if (progressInfo && progressInfo.render) {
           progressInfo.render('ページ読み込み中');
         }
         setTimeout(() => {
-          minWaitDone = true;
+          minElapsed = true;
           trySettle();
-        }, 400);
+        }, 150);
       } else if (method === 'Network.requestWillBeSent') {
         pendingRequests++;
-        clearTimeout(idleTimer);
       } else if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') {
         pendingRequests = Math.max(0, pendingRequests - 1);
         trySettle();
@@ -239,29 +240,9 @@ async function waitForPageStable(tabId, progressInfo) {
     };
 
     chrome.debugger.onEvent.addListener(handler);
-    const fallback = setTimeout(finish, 10000);
+    // Hard cap at 3 seconds. If the page is still loading, too bad — capture it.
+    const fallback = setTimeout(finish, 3000);
   });
-
-  // Wait for DOM height to stabilize
-  let lastHeight = -1;
-  let stableCount = 0;
-  for (let i = 0; i < 10; i++) {
-    try {
-      const result = await sendCommand(tabId, 'Runtime.evaluate', {
-        expression: 'document.documentElement.scrollHeight',
-        returnByValue: true,
-      });
-      const height = result.result.value;
-      if (height === lastHeight) {
-        stableCount++;
-        if (stableCount >= 2) break;
-      } else {
-        stableCount = 0;
-        lastHeight = height;
-      }
-    } catch { break; }
-    await new Promise(r => setTimeout(r, 200));
-  }
 }
 
 // --- Main capture ---
