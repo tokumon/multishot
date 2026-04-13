@@ -704,9 +704,12 @@ function handleRetryTab(tabIndex) {
   const tab = session.tabs[tabIndex];
   if (!tab) return;
   // Optimistic local update — background will broadcast the same thing,
-  // but reflecting it immediately avoids a flicker.
-  applyTabPatch(tabIndex, { status: 'capturing', error: null, captureId: null });
-  if (tabIndex === selectedTabIndex) renderMainPane();
+  // but reflecting it immediately avoids a flicker. We also clear `capture`
+  // so hydrateTabCapture doesn't short-circuit on stale data when the
+  // retry completes.
+  applyTabPatch(tabIndex, {
+    status: 'capturing', error: null, captureId: null, capture: null,
+  });
   chrome.runtime.sendMessage({ type: 'retryTab', sessionId, tabIndex });
 }
 
