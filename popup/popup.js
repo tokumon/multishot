@@ -251,6 +251,15 @@ async function loadShortcut() {
     if (cmd && cmd.shortcut) {
       storedShortcut = cmd.shortcut;
       updateCaptureBtn();
+      shortcutLink.textContent = '⌨ ショートカットをカスタマイズ';
+      shortcutLink.classList.remove('shortcut-link-warn');
+    } else {
+      // Shortcut not assigned (likely conflict with another extension,
+      // e.g. FireShot). Chrome silently drops the newer binding.
+      storedShortcut = '';
+      updateCaptureBtn();
+      shortcutLink.textContent = '⚠ ショートカット未設定(他の拡張機能と競合している可能性) → 設定する';
+      shortcutLink.classList.add('shortcut-link-warn');
     }
   } catch {}
 }

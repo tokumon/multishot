@@ -223,24 +223,25 @@ body {
 .option-group label {
   flex: 1;
   text-align: center;
-  padding: 5px 8px;
+  padding: 6px 10px;
   font-size: 11px;
   font-weight: 400;
   color: #888;
   cursor: pointer;
-  background: transparent;
-  border: 1px solid #3d3d3d;
+  background: #1a1a1a;
+  border: 1px solid #333;
   transition: background 0.15s, color 0.15s, border-color 0.15s;
   user-select: none;
+  position: relative;
 }
 
 .option-group label:first-of-type {
-  border-radius: 3px 0 0 3px;
+  border-radius: 4px 0 0 4px;
   border-right: none;
 }
 
 .option-group label:last-of-type {
-  border-radius: 0 3px 3px 0;
+  border-radius: 0 4px 4px 0;
 }
 
 .option-group label:hover {
@@ -248,11 +249,19 @@ body {
   background: #262626;
 }
 
+/* Selected state: cyan accent + bold + check mark */
 .option-group input[type="radio"]:checked + label {
-  background: #3d3d3d;
-  color: #e0e0e0;
-  border-color: #555;
-  font-weight: 500;
+  background: rgba(79, 195, 247, 0.15);
+  color: #4fc3f7;
+  border-color: #4fc3f7;
+  font-weight: 600;
+  z-index: 1;
+}
+
+.option-group input[type="radio"]:checked + label::before {
+  content: '✓';
+  margin-right: 4px;
+  font-weight: 700;
 }
 
 .shortcut-hint {
@@ -283,6 +292,15 @@ body {
 .shortcut-link:hover {
   color: #4fc3f7;
   text-decoration: underline;
+}
+
+.shortcut-link.shortcut-link-warn {
+  color: #ef9a4a;
+  font-weight: 500;
+}
+
+.shortcut-link.shortcut-link-warn:hover {
+  color: #ffb74d;
 }
 
 .capture-btn {
