@@ -249,6 +249,37 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
   captureState.progress.total = devices.length;
   updateBadge('...');
 
+  // --- FAST PATH ---
+  // Single device, visible mode, default UA (desktop) → no debugger needed.
+  // Just use chrome.tabs.captureVisibleTab. Takes ~200ms total.
+  if (!fullPage && devices.length === 1 && !devices[0].userAgent) {
+    try {
+      const device = devices[0];
+      const tab = await chrome.tabs.get(tabId);
+      const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+      captureStore[captureId] = {
+        results: [{
+          name: device.name,
+          width: device.width,
+          height: device.height,
+          scaleFactor: device.deviceScaleFactor || 1,
+          dataUrl,
+        }],
+        meta: {
+          url: targetUrl,
+          title: targetTitle,
+          timestamp: new Date().toISOString(),
+          fullPage: false,
+        },
+      };
+      captureState.status = 'done';
+      updateBadge('✓');
+      return captureId;
+    } catch (e) {
+      // Fall through to debugger path if captureVisibleTab fails
+    }
+  }
+
   try {
     await chrome.debugger.attach({ tabId }, '1.3');
   } catch (e) {
@@ -335,21 +366,30 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
           });
         }
 
-        await sendCommand(tabId, 'Page.reload', { ignoreCache: false });
         updateProgress(i + 1, devices.length, device.name);
 
-        await waitForPageStable(tabId, {
-          current: i + 1, total: devices.length, deviceName: device.name, siteName, render,
-        });
-
-        currentStep = fullPage ? 'スクリーンショット撮影中(フルページ)' : 'スクリーンショット撮影中';
-        render();
-
         if (fullPage) {
+          // Full page mode: reload so the SPA initializes at the new viewport,
+          // then wait for stability, then handle sticky/lazy elements.
+          await sendCommand(tabId, 'Page.reload', { ignoreCache: false });
+          await waitForPageStable(tabId, {
+            current: i + 1, total: devices.length, deviceName: device.name, siteName, render,
+          });
+
+          currentStep = 'スクリーンショット撮影中(フルページ)';
+          render();
+
           await sendCommand(tabId, 'Runtime.evaluate', {
             expression: disableStickyAndLazyScript(),
             awaitPromise: true,
           });
+        } else {
+          // Visible mode: skip the reload entirely. setDeviceMetricsOverride
+          // already resized the viewport; CSS media queries have re-evaluated.
+          // Only wait briefly for layout to settle.
+          currentStep = 'スクリーンショット撮影中';
+          render();
+          await new Promise(r => setTimeout(r, 200));
         }
 
         try {
@@ -397,7 +437,11 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
   try { await chrome.debugger.detach({ tabId }); } catch {}
   chrome.debugger.onDetach.removeListener(onDetach);
 
-  try { await chrome.tabs.reload(tabId); } catch {}
+  // Only reload in full-page mode. Visible mode doesn't break page state
+  // since we never reloaded mid-capture, so the original layout is intact.
+  if (fullPage) {
+    try { await chrome.tabs.reload(tabId); } catch {}
+  }
 
   captureStore[captureId] = {
     results,
