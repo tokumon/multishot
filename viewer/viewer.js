@@ -60,16 +60,18 @@ async function init() {
 }
 
 function showSessionExpired(message) {
+  // Idempotent — a later sessionUpdate/listener may call this a second time.
+  if (document.querySelector('.session-expired')) return;
+
   const layout = document.getElementById('layout');
   if (layout) layout.remove();
-  const loading = document.getElementById('loading');
-  if (loading) loading.remove();
-  const body = document.body;
+  const loadingEl = document.getElementById('loading');
+  if (loadingEl) loadingEl.remove();
   const div = document.createElement('div');
   div.className = 'session-expired';
   div.textContent = message
     || 'セッションが失効しました。もう一度キャプチャを実行してください。';
-  body.appendChild(div);
+  document.body.appendChild(div);
 }
 
 function buildDocTitle(s) {
@@ -217,6 +219,10 @@ function pickThumbDataUrl(tab) {
 
 function selectTab(i) {
   if (i === selectedTabIndex) return;
+  // Close any open modal — currentModalIndex points into the OLD tab's
+  // results, so leaving it open would desync the modal from the backing
+  // capture on the next arrow-key navigation.
+  if (modal.classList.contains('is-open')) closeModal();
   selectedTabIndex = i;
   // Update sidebar selection classes without a full re-render
   const items = sidebarList.querySelectorAll('.sidebar-item');
