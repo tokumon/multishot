@@ -343,8 +343,10 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
   const elapsed = () => Math.floor((Date.now() - startTime) / 1000);
   let currentDeviceIdx = 0;
   let currentStep = 'ページ読み込み中';
+  let pulsePaused = false;
 
   const render = (stepOverride) => {
+    if (pulsePaused) return;
     if (stepOverride) currentStep = stepOverride;
     const device = devices[currentDeviceIdx];
     try {
@@ -433,6 +435,9 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
           await new Promise(r => setTimeout(r, 200));
         }
 
+        // Pause the pulse timer so it can't re-inject the pill
+        // during the capture
+        pulsePaused = true;
         try {
           await sendCommand(tabId, 'Runtime.evaluate', { expression: removeProgressBar() });
         } catch {}
@@ -447,6 +452,9 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
             expression: restoreStickyScript(),
           });
         }
+
+        // Resume pulse timer for the next device
+        pulsePaused = false;
 
         results.push({
           name: device.name,

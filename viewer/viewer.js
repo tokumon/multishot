@@ -2,6 +2,12 @@ let results = [];
 let meta = {};
 let currentModalIndex = -1;
 
+// Material Symbols-style SVG icons (Google style, outlined, 24px)
+const ICON_DOWNLOAD = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+const ICON_COPY = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const ICON_CHECK = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+const ICON_ERROR = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>';
+
 const comparison = document.getElementById('comparison');
 const loading = document.getElementById('loading');
 const capturedUrl = document.getElementById('capturedUrl');
@@ -83,6 +89,34 @@ function renderComparison() {
       });
       wrapper.appendChild(img);
 
+      // Overlay action buttons on the screenshot
+      const overlay = document.createElement('div');
+      overlay.className = 'actions-overlay';
+
+      const dlBtn = document.createElement('button');
+      dlBtn.className = 'overlay-btn';
+      dlBtn.title = 'Download PNG';
+      dlBtn.setAttribute('aria-label', `Download ${result.name} screenshot`);
+      dlBtn.innerHTML = ICON_DOWNLOAD + '<span class="overlay-btn-label">DL</span>';
+      dlBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        downloadImage(result);
+      });
+      overlay.appendChild(dlBtn);
+
+      const copyBtn = document.createElement('button');
+      copyBtn.className = 'overlay-btn';
+      copyBtn.title = 'Copy to clipboard';
+      copyBtn.setAttribute('aria-label', `Copy ${result.name} screenshot to clipboard`);
+      copyBtn.innerHTML = ICON_COPY + '<span class="overlay-btn-label">Copy</span>';
+      copyBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        copyImage(result, copyBtn);
+      });
+      overlay.appendChild(copyBtn);
+
+      wrapper.appendChild(overlay);
+
       wrapper.addEventListener('click', () => openModal(index));
       wrapper.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -92,31 +126,6 @@ function renderComparison() {
       });
 
       col.appendChild(wrapper);
-
-      const actions = document.createElement('div');
-      actions.className = 'actions';
-
-      const dlBtn = document.createElement('button');
-      dlBtn.className = 'action-btn';
-      dlBtn.textContent = 'Download';
-      dlBtn.setAttribute('aria-label', `Download ${result.name} screenshot`);
-      dlBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        downloadImage(result);
-      });
-      actions.appendChild(dlBtn);
-
-      const copyBtn = document.createElement('button');
-      copyBtn.className = 'action-btn';
-      copyBtn.textContent = 'Copy';
-      copyBtn.setAttribute('aria-label', `Copy ${result.name} screenshot to clipboard`);
-      copyBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        copyImage(result, copyBtn);
-      });
-      actions.appendChild(copyBtn);
-
-      col.appendChild(actions);
     } else {
       const errorDiv = document.createElement('div');
       errorDiv.className = 'screenshot-error';
@@ -153,21 +162,26 @@ function downloadImage(result) {
 }
 
 async function copyImage(result, btn) {
+  const originalHtml = btn.innerHTML;
   try {
     const response = await fetch(result.dataUrl);
     const blob = await response.blob();
     await navigator.clipboard.write([
       new ClipboardItem({ 'image/png': blob }),
     ]);
-    btn.textContent = 'Copied!';
+    btn.innerHTML = ICON_CHECK + '<span class="overlay-btn-label">Copied</span>';
     btn.classList.add('copied');
     setTimeout(() => {
-      btn.textContent = 'Copy';
+      btn.innerHTML = originalHtml;
       btn.classList.remove('copied');
-    }, 2000);
+    }, 1500);
   } catch {
-    btn.textContent = 'Copy failed';
-    setTimeout(() => { btn.textContent = 'Copy'; }, 2000);
+    btn.innerHTML = ICON_ERROR + '<span class="overlay-btn-label">Failed</span>';
+    btn.classList.add('failed');
+    setTimeout(() => {
+      btn.innerHTML = originalHtml;
+      btn.classList.remove('failed');
+    }, 1500);
   }
 }
 
