@@ -97,8 +97,10 @@ All data stays in chrome.storage.local — nothing is sent to external servers.
 ### `tabs`
 ```
 Used to enumerate tabs in the current window for the
-"Capture all tabs" feature, which sequentially captures each
-open tab and opens a viewer for each.
+"Capture all tabs" feature. When active, the extension
+captures each open tab sequentially and groups every result
+into a single gallery viewer tab with a sidebar, live
+progress updates, per-tab retry, and session-wide export.
 ```
 
 ---
