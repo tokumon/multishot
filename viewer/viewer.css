@@ -563,3 +563,64 @@ body {
   background: rgba(79, 195, 247, 0.25);
   color: #fff;
 }
+
+/* --- Floating live-capture pill (driven by captureProgress broadcasts) --- */
+
+.progress-pill {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  background: rgba(18, 18, 18, 0.95);
+  color: #e0e0e0;
+  border: 1px solid rgba(79, 195, 247, 0.45);
+  border-radius: 20px;
+  font-family: 'SF Mono', 'Consolas', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(8px);
+  z-index: 200;
+  max-width: calc(100vw - 40px);
+}
+
+.progress-pill[hidden] {
+  display: none;
+}
+
+.progress-pill-site {
+  color: #4fc3f7;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+
+.progress-pill-device {
+  padding: 2px 8px;
+  background: rgba(79, 195, 247, 0.18);
+  border-radius: 10px;
+  color: #4fc3f7;
+  white-space: nowrap;
+}
+
+.progress-pill-step {
+  color: #bbb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 200px;
+}
+
+.progress-pill-elapsed {
+  color: #666;
+  white-space: nowrap;
+}
+
+.progress-pill-elapsed::before {
+  content: '⏱ ';
+}

@@ -320,7 +320,7 @@ async function waitForPageStable(tabId, progressInfo) {
 
 // --- Main capture ---
 
-async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeOverride) {
+async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeOverride, sessionContext) {
   const captureId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
   captureState.status = 'capturing';
@@ -391,6 +391,8 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
     if (pulsePaused) return;
     if (stepOverride) currentStep = stepOverride;
     const device = devices[currentDeviceIdx];
+    // In-page pill injection (harmless on background tabs, kept as a fallback
+    // for anyone calling captureAllDevices without a sessionContext).
     try {
       sendCommand(tabId, 'Runtime.evaluate', {
         expression: injectProgressBar(
@@ -399,6 +401,22 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
         ),
       }).catch(() => {});
     } catch {}
+    // Broadcast to the viewer so its floating pill can mirror this state.
+    if (sessionContext) {
+      try {
+        chrome.runtime.sendMessage({
+          type: 'captureProgress',
+          sessionId: sessionContext.sessionId,
+          tabIndex: sessionContext.tabIndex,
+          deviceIdx: currentDeviceIdx + 1,
+          deviceCount: devices.length,
+          deviceName: device.name,
+          siteName,
+          step: currentStep,
+          elapsed: elapsed(),
+        }).catch(() => {});
+      } catch {}
+    }
   };
 
   // Pulse the progress pill every 500ms so elapsed time ticks up
@@ -587,6 +605,7 @@ async function captureSessionTabs(sessionId, enabledDeviceNames) {
       // works on background tabs.
       const captureId = await captureAllDevices(
         tabEntry.tabId, !!fullPage, enabledDeviceNames, startTime,
+        { sessionId, tabIndex: i },
       );
       if (captureId) {
         updateSessionTab(sessionId, i, { status: 'done', captureId });
@@ -602,6 +621,15 @@ async function captureSessionTabs(sessionId, enabledDeviceNames) {
         error: e && e.message ? e.message : String(e),
       });
     }
+    // Pill clear between tabs so the viewer doesn't show stale progress.
+    try {
+      chrome.runtime.sendMessage({
+        type: 'captureProgress',
+        sessionId,
+        tabIndex: i,
+        done: true,
+      }).catch(() => {});
+    } catch {}
   }
 
   finalizeSession(sessionId);
@@ -645,6 +673,7 @@ async function retrySessionTab(sessionId, tabIndex) {
     const startTime = Date.now();
     const captureId = await captureAllDevices(
       tabEntry.tabId, !!session.meta.fullPage, session.meta.enabledDevices, startTime,
+      { sessionId, tabIndex },
     );
     if (captureId) {
       updateSessionTab(sessionId, tabIndex, { status: 'done', captureId });
@@ -660,6 +689,15 @@ async function retrySessionTab(sessionId, tabIndex) {
       error: e && e.message ? e.message : String(e),
     });
   }
+
+  try {
+    chrome.runtime.sendMessage({
+      type: 'captureProgress',
+      sessionId,
+      tabIndex,
+      done: true,
+    }).catch(() => {});
+  } catch {}
 
   finalizeSession(sessionId);
 }

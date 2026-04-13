@@ -718,18 +718,51 @@ async function hydrateTabCapture(tabIndex) {
   } catch { /* ignore */ }
 }
 
+// --- Floating progress pill (driven by captureProgress broadcasts) ---
+
+const progressPill = document.getElementById('progressPill');
+const progressPillSite = document.getElementById('progressPillSite');
+const progressPillDevice = document.getElementById('progressPillDevice');
+const progressPillStep = document.getElementById('progressPillStep');
+const progressPillElapsed = document.getElementById('progressPillElapsed');
+
+function showProgressPill(msg) {
+  if (!progressPill) return;
+  const siteLabel = session && session.tabs[msg.tabIndex]
+    ? (session.tabs[msg.tabIndex].title || msg.siteName || 'capturing')
+    : (msg.siteName || 'capturing');
+  progressPillSite.textContent = `${siteLabel} (${msg.tabIndex + 1}/${session ? session.tabs.length : '?'})`;
+  progressPillDevice.textContent = `${msg.deviceName} ${msg.deviceIdx}/${msg.deviceCount}`;
+  progressPillStep.textContent = msg.step || '';
+  progressPillElapsed.textContent = `${msg.elapsed}s`;
+  progressPill.hidden = false;
+}
+
+function hideProgressPill() {
+  if (progressPill) progressPill.hidden = true;
+}
+
 chrome.runtime.onMessage.addListener((msg) => {
   if (!session || !msg) return;
-  if (msg.type !== 'sessionUpdate') return;
-  if (msg.sessionId !== sessionId) return;
 
-  applyTabPatch(msg.tabIndex, msg.patch || {});
+  if (msg.type === 'sessionUpdate') {
+    if (msg.sessionId !== sessionId) return;
+    applyTabPatch(msg.tabIndex, msg.patch || {});
+    const patch = msg.patch || {};
+    if (patch.status === 'done' && patch.captureId) {
+      hydrateTabCapture(msg.tabIndex);
+    }
+    return;
+  }
 
-  // If the tab just became 'done' with a captureId, fetch its capture
-  // data so thumbnails and the main pane can show actual images.
-  const patch = msg.patch || {};
-  if (patch.status === 'done' && patch.captureId) {
-    hydrateTabCapture(msg.tabIndex);
+  if (msg.type === 'captureProgress') {
+    if (msg.sessionId !== sessionId) return;
+    if (msg.done) {
+      hideProgressPill();
+    } else {
+      showProgressPill(msg);
+    }
+    return;
   }
 });
 
