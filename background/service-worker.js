@@ -688,14 +688,46 @@ async function retrySessionTab(sessionId, tabIndex) {
   finalizeSession(sessionId);
 }
 
-// --- Viewer (always new tab) ---
+// --- Viewer (always new tab, one tab per session) ---
 
-async function openViewer(captureId) {
-  const viewerUrl = chrome.runtime.getURL('viewer/viewer.html') + '#' + captureId;
-  await chrome.tabs.create({ url: viewerUrl });
+async function openSessionViewer(sessionId) {
+  const viewerUrl = chrome.runtime.getURL('viewer/viewer.html') + '#' + sessionId;
+  const tab = await chrome.tabs.create({ url: viewerUrl });
+  const session = captureSessions[sessionId];
+  if (session) session.viewerTabId = tab.id;
+  return tab.id;
 }
 
 // --- Message handler ---
+
+// Resolve the tab list for a capture target.
+// target === 'all'     → every non-chrome tab in the current window
+// target === 'current' → just the active tab in the current window
+async function collectTabInfos(target) {
+  const isCapturable = (t) => t.url
+    && !t.url.startsWith('chrome://')
+    && !t.url.startsWith('chrome-extension://')
+    && !t.url.includes('chromewebstore.google.com');
+
+  if (target === 'all') {
+    const tabs = await chrome.tabs.query({ currentWindow: true });
+    return tabs.filter(isCapturable).map(t => ({
+      tabId: t.id,
+      url: t.url,
+      title: t.title || '',
+      favicon: t.favIconUrl || '',
+    }));
+  }
+
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !isCapturable(tab)) return [];
+  return [{
+    tabId: tab.id,
+    url: tab.url,
+    title: tab.title || '',
+    favicon: tab.favIconUrl || '',
+  }];
+}
 
 // --- Keyboard shortcut handler ---
 chrome.commands.onCommand.addListener(async (command) => {
@@ -719,43 +751,49 @@ chrome.commands.onCommand.addListener(async (command) => {
 
   if (enabled.length === 0) return;
 
-  if (target === 'all') {
-    const tabs = await chrome.tabs.query({ currentWindow: true });
-    const validTabs = tabs.filter(t => t.url
-      && !t.url.startsWith('chrome://')
-      && !t.url.startsWith('chrome-extension://')
-      && !t.url.includes('chromewebstore.google.com'));
-    if (validTabs.length === 0) return;
-    resetState();
-    captureMultipleTabs(validTabs.map(t => t.id), enabled, fullPage).then(ids => {
-      for (const id of ids) openViewer(id);
-    });
-  } else {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab || !tab.url) return;
-    if (tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://') || tab.url.includes('chromewebstore.google.com')) return;
-    resetState();
-    captureAllDevices(tab.id, fullPage, enabled).then(captureId => {
-      if (captureId) openViewer(captureId);
-    });
-  }
+  const tabInfos = await collectTabInfos(target);
+  if (tabInfos.length === 0) return;
+
+  resetState();
+  const sessionId = createSession(tabInfos, { enabledDevices: enabled, fullPage });
+  await openSessionViewer(sessionId);
+  captureSessionTabs(sessionId, enabled);
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'startCapture') {
     const { tabId, fullPage, enabledDevices } = msg;
-    captureAllDevices(tabId, fullPage, enabledDevices).then(captureId => {
-      if (captureId) openViewer(captureId);
-    });
+    (async () => {
+      let info = { tabId, url: '', title: '', favicon: '' };
+      try {
+        const t = await chrome.tabs.get(tabId);
+        info = { tabId, url: t.url || '', title: t.title || '', favicon: t.favIconUrl || '' };
+      } catch {}
+      const sessionId = createSession([info], { enabledDevices, fullPage });
+      await openSessionViewer(sessionId);
+      captureSessionTabs(sessionId, enabledDevices);
+    })();
     sendResponse({ ok: true });
     return true;
   }
 
   if (msg.type === 'startCaptureAllTabs') {
     const { tabIds, enabledDevices, fullPage } = msg;
-    captureMultipleTabs(tabIds, enabledDevices, fullPage).then(ids => {
-      for (const id of ids) openViewer(id);
-    });
+    (async () => {
+      const tabInfos = [];
+      for (const tabId of tabIds) {
+        try {
+          const t = await chrome.tabs.get(tabId);
+          tabInfos.push({
+            tabId, url: t.url || '', title: t.title || '', favicon: t.favIconUrl || '',
+          });
+        } catch {}
+      }
+      if (tabInfos.length === 0) return;
+      const sessionId = createSession(tabInfos, { enabledDevices, fullPage });
+      await openSessionViewer(sessionId);
+      captureSessionTabs(sessionId, enabledDevices);
+    })();
     sendResponse({ ok: true });
     return true;
   }
