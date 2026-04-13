@@ -806,18 +806,45 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  if (msg.type === 'getState') {
-    sendResponse(captureState);
+  if (msg.type === 'sessionInit') {
+    const session = captureSessions[msg.sessionId];
+    if (!session) {
+      sendResponse({ ok: false, error: 'session_expired' });
+      return true;
+    }
+    // Inline each tab's capture data so the viewer can render without
+    // extra round-trips.
+    const tabs = session.tabs.map(t => ({
+      ...t,
+      capture: t.captureId ? captureStore[t.captureId] || null : null,
+    }));
+    sendResponse({
+      ok: true,
+      session: {
+        createdAt: session.createdAt,
+        status: session.status,
+        meta: session.meta,
+        tabs,
+      },
+    });
     return true;
   }
 
-  if (msg.type === 'viewerReady') {
+  if (msg.type === 'retryTab') {
+    const { sessionId, tabIndex } = msg;
+    retrySessionTab(sessionId, tabIndex);
+    sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg.type === 'getCapture') {
     const data = captureStore[msg.captureId];
-    if (data) {
-      sendResponse(data);
-    } else {
-      sendResponse({ results: [], meta: {} });
-    }
+    sendResponse(data || null);
+    return true;
+  }
+
+  if (msg.type === 'getState') {
+    sendResponse(captureState);
     return true;
   }
 
