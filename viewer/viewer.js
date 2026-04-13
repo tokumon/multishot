@@ -1,5 +1,7 @@
-let results = [];
-let meta = {};
+// --- Session-based viewer state ---
+let session = null;       // { status, meta, tabs: [...] } – mirrors background session
+let sessionId = '';
+let selectedTabIndex = 0;
 let currentModalIndex = -1;
 
 // Material Symbols-style SVG icons (Google style, outlined, 24px)
@@ -10,8 +12,9 @@ const ICON_ERROR = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="1
 
 const comparison = document.getElementById('comparison');
 const loading = document.getElementById('loading');
-const capturedUrl = document.getElementById('capturedUrl');
-const capturedTime = document.getElementById('capturedTime');
+const sessionLabel = document.getElementById('sessionLabel');
+const sessionProgress = document.getElementById('sessionProgress');
+const sidebarList = document.getElementById('sidebarList');
 const toolbarActions = document.getElementById('toolbarActions');
 const modal = document.getElementById('modal');
 const modalImg = document.getElementById('modalImg');
@@ -19,129 +22,357 @@ const modalInfo = document.getElementById('modalInfo');
 
 async function init() {
   try {
-    const captureId = location.hash.slice(1);
-    const response = await chrome.runtime.sendMessage({ type: 'viewerReady', captureId });
-
-    if (!response || !response.results || response.results.length === 0) {
-      showError('No captures available. Try capturing again.');
+    sessionId = location.hash.slice(1);
+    if (!sessionId) {
+      showSessionExpired();
       return;
     }
 
-    results = response.results;
-    meta = response.meta || {};
+    const response = await chrome.runtime.sendMessage({
+      type: 'sessionInit', sessionId,
+    });
 
-    capturedUrl.textContent = meta.url || '';
-    capturedTime.textContent = meta.timestamp
-      ? new Date(meta.timestamp).toLocaleString()
-      : '';
+    if (!response || !response.ok || !response.session) {
+      showSessionExpired();
+      return;
+    }
 
-    // Set tab title to site name for easy identification
-    const siteLabel = meta.title || getHostname() || 'MultiShot';
-    document.title = `${siteLabel} - MultiShot`;
+    session = response.session;
 
-    renderComparison();
+    if (session.tabs.length === 1) {
+      document.getElementById('layout').classList.add('single-tab');
+    }
+
+    document.title = buildDocTitle(session);
+    renderSessionHeader();
+    renderSidebar();
+
+    // Default the main pane to the first tab
+    selectedTabIndex = 0;
+    renderMainPane();
+
+    // Show toolbar actions
     toolbarActions.hidden = false;
+    updateToolbarButtons();
   } catch (e) {
-    showError(`Failed to load screenshots: ${e.message}`);
+    showSessionExpired(`初期化に失敗しました: ${e.message}`);
   }
+}
+
+function showSessionExpired(message) {
+  const layout = document.getElementById('layout');
+  if (layout) layout.remove();
+  const loading = document.getElementById('loading');
+  if (loading) loading.remove();
+  const body = document.body;
+  const div = document.createElement('div');
+  div.className = 'session-expired';
+  div.textContent = message
+    || 'セッションが失効しました。もう一度キャプチャを実行してください。';
+  body.appendChild(div);
+}
+
+function buildDocTitle(s) {
+  if (s.tabs.length === 1) {
+    const t = s.tabs[0];
+    return `${t.title || hostFromUrl(t.url) || 'MultiShot'} - MultiShot`;
+  }
+  return `MultiShot - ${s.tabs.length}件キャプチャ`;
+}
+
+function hostFromUrl(u) {
+  try { return new URL(u).hostname; } catch { return ''; }
 }
 
 function showError(message) {
   loading.innerHTML = `<p class="loading-error">${message}</p>`;
 }
 
-function renderComparison() {
-  loading.remove();
+function renderSessionHeader() {
+  if (session.tabs.length === 1) {
+    const t = session.tabs[0];
+    sessionLabel.textContent = t.url || '';
+  } else {
+    sessionLabel.textContent = `MultiShot - ${session.tabs.length}件キャプチャ`;
+  }
+  updateSessionProgressChip();
+}
+
+function updateSessionProgressChip() {
+  const total = session.tabs.length;
+  const done = session.tabs.filter(t => t.status === 'done').length;
+  const errored = session.tabs.filter(t => t.status === 'error').length;
+  const pending = total - done - errored;
+
+  if (pending === 0) {
+    sessionProgress.textContent = errored
+      ? `${done}/${total} 完了 (${errored} 失敗)`
+      : `${done}/${total} 完了`;
+    sessionProgress.className = 'meta-time';
+  } else {
+    sessionProgress.textContent = `${done + errored}/${total} 完了`;
+    sessionProgress.className = 'session-progress-chip';
+  }
+}
+
+function renderSidebar() {
+  sidebarList.innerHTML = '';
+  session.tabs.forEach((tab, i) => {
+    sidebarList.appendChild(buildSidebarItem(tab, i));
+  });
+}
+
+function buildSidebarItem(tab, i) {
+  const li = document.createElement('li');
+  li.className = 'sidebar-item';
+  li.dataset.tabIndex = String(i);
+  if (i === selectedTabIndex) li.classList.add('is-selected');
+  if (tab.status === 'error') li.classList.add('is-error');
+
+  const thumb = document.createElement('div');
+  thumb.className = 'sidebar-thumb';
+  if (tab.status === 'pending') thumb.classList.add('is-pending');
+  else if (tab.status === 'capturing') thumb.classList.add('is-capturing');
+  else if (tab.status === 'error') thumb.classList.add('is-error');
+  else if (tab.status === 'done') {
+    const thumbUrl = pickThumbDataUrl(tab);
+    if (thumbUrl) {
+      const img = document.createElement('img');
+      img.src = thumbUrl;
+      img.alt = '';
+      thumb.appendChild(img);
+    }
+  }
+  li.appendChild(thumb);
+
+  const body = document.createElement('div');
+  body.className = 'sidebar-body';
+
+  const title = document.createElement('div');
+  title.className = 'sidebar-title';
+  if (tab.favicon) {
+    const fav = document.createElement('img');
+    fav.className = 'sidebar-favicon';
+    fav.src = tab.favicon;
+    fav.alt = '';
+    fav.addEventListener('error', () => fav.remove());
+    title.appendChild(fav);
+  }
+  const titleText = document.createElement('span');
+  titleText.textContent = tab.title || hostFromUrl(tab.url) || '(no title)';
+  title.appendChild(titleText);
+  body.appendChild(title);
+
+  if (tab.status === 'error') {
+    const err = document.createElement('div');
+    err.className = 'sidebar-error';
+    err.textContent = tab.error || 'キャプチャに失敗しました';
+    body.appendChild(err);
+
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'sidebar-retry';
+    retry.textContent = '再試行';
+    retry.addEventListener('click', (e) => {
+      e.stopPropagation();
+      handleRetryTab(i);
+    });
+    body.appendChild(retry);
+  } else {
+    const url = document.createElement('div');
+    url.className = 'sidebar-url';
+    url.textContent = hostFromUrl(tab.url);
+    body.appendChild(url);
+  }
+
+  li.appendChild(body);
+
+  li.addEventListener('click', () => {
+    selectTab(i);
+  });
+
+  return li;
+}
+
+// Preferred thumbnail device selection:
+// 1. A device literally named "Desktop" if present
+// 2. Otherwise the first enabled device in session.meta.enabledDevices
+// 3. Otherwise the first result with a dataUrl
+function pickThumbDataUrl(tab) {
+  if (!tab.capture || !tab.capture.results) return null;
+  const results = tab.capture.results;
+  const enabled = (session && session.meta && session.meta.enabledDevices) || [];
+
+  const byName = (name) => results.find(r => r.name === name && r.dataUrl);
+  const desktop = byName('Desktop');
+  if (desktop) return desktop.dataUrl;
+
+  for (const name of enabled) {
+    const r = byName(name);
+    if (r) return r.dataUrl;
+  }
+  const firstOk = results.find(r => r.dataUrl);
+  return firstOk ? firstOk.dataUrl : null;
+}
+
+function selectTab(i) {
+  if (i === selectedTabIndex) return;
+  selectedTabIndex = i;
+  // Update sidebar selection classes without a full re-render
+  const items = sidebarList.querySelectorAll('.sidebar-item');
+  items.forEach((el, idx) => el.classList.toggle('is-selected', idx === i));
+  renderMainPane();
+}
+
+function renderMainPane() {
+  comparison.innerHTML = '';
+  const tab = session.tabs[selectedTabIndex];
+  if (!tab) return;
+
+  if (tab.status === 'pending' || tab.status === 'capturing') {
+    const holder = document.createElement('div');
+    holder.className = 'loading';
+    holder.innerHTML = `
+      <div class="loading-columns">
+        <div class="skeleton-col"><div class="skeleton"></div><span>Desktop</span></div>
+        <div class="skeleton-col"><div class="skeleton"></div><span>Tablet</span></div>
+        <div class="skeleton-col"><div class="skeleton"></div><span>Mobile</span></div>
+      </div>
+      <p class="loading-text">Capturing...</p>
+    `;
+    comparison.appendChild(holder);
+    return;
+  }
+
+  if (tab.status === 'error') {
+    const err = document.createElement('div');
+    err.className = 'pane-error';
+    err.textContent = tab.error || 'キャプチャに失敗しました';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = '再試行';
+    retry.addEventListener('click', () => handleRetryTab(selectedTabIndex));
+    err.appendChild(retry);
+    comparison.appendChild(err);
+    return;
+  }
+
+  // status === 'done'
+  const capture = tab.capture;
+  if (!capture || !capture.results || capture.results.length === 0) {
+    const err = document.createElement('div');
+    err.className = 'pane-error';
+    err.textContent = 'キャプチャ結果が見つかりません。';
+    comparison.appendChild(err);
+    return;
+  }
 
   const columnsDiv = document.createElement('div');
   columnsDiv.className = 'columns';
-
-  results.forEach((result, index) => {
-    const col = document.createElement('div');
-    col.className = 'column';
-
-    const header = document.createElement('div');
-    header.className = 'column-header';
-
-    const h2 = document.createElement('h2');
-    h2.textContent = result.name;
-    header.appendChild(h2);
-
-    const info = document.createElement('span');
-    info.className = 'device-info';
-    info.textContent = `${result.width}\u00d7${result.height} @${result.scaleFactor}x`;
-    header.appendChild(info);
-
-    col.appendChild(header);
-
-    if (result.dataUrl) {
-      const wrapper = document.createElement('div');
-      wrapper.className = 'screenshot-wrapper';
-      wrapper.setAttribute('role', 'button');
-      wrapper.setAttribute('tabindex', '0');
-      wrapper.setAttribute('aria-label', `Enlarge ${result.name} screenshot`);
-
-      const img = document.createElement('img');
-      img.src = result.dataUrl;
-      img.alt = `${result.name} screenshot (${result.width}x${result.height})`;
-      img.addEventListener('error', () => {
-        wrapper.innerHTML = '<div class="screenshot-error">Image failed to load</div>';
-      });
-      wrapper.appendChild(img);
-
-      // Overlay action buttons on the screenshot
-      const overlay = document.createElement('div');
-      overlay.className = 'actions-overlay';
-
-      const dlBtn = document.createElement('button');
-      dlBtn.className = 'overlay-btn';
-      dlBtn.title = 'Download PNG';
-      dlBtn.setAttribute('aria-label', `Download ${result.name} screenshot`);
-      dlBtn.innerHTML = ICON_DOWNLOAD + '<span class="overlay-btn-label">DL</span>';
-      dlBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        downloadImage(result);
-      });
-      overlay.appendChild(dlBtn);
-
-      const copyBtn = document.createElement('button');
-      copyBtn.className = 'overlay-btn';
-      copyBtn.title = 'Copy to clipboard';
-      copyBtn.setAttribute('aria-label', `Copy ${result.name} screenshot to clipboard`);
-      copyBtn.innerHTML = ICON_COPY + '<span class="overlay-btn-label">Copy</span>';
-      copyBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        copyImage(result, copyBtn);
-      });
-      overlay.appendChild(copyBtn);
-
-      wrapper.appendChild(overlay);
-
-      wrapper.addEventListener('click', () => openModal(index));
-      wrapper.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          openModal(index);
-        }
-      });
-
-      col.appendChild(wrapper);
-    } else {
-      const errorDiv = document.createElement('div');
-      errorDiv.className = 'screenshot-error';
-      errorDiv.textContent = result.error || 'Failed to capture';
-      col.appendChild(errorDiv);
-    }
-
-    columnsDiv.appendChild(col);
+  capture.results.forEach((result, index) => {
+    columnsDiv.appendChild(buildDeviceColumn(result, index));
   });
-
   comparison.appendChild(columnsDiv);
 }
 
+function renderComparison() {
+  // Retained only so any stray reference doesn't crash. New code paths use
+  // renderMainPane() which calls buildDeviceColumn directly.
+  renderMainPane();
+}
+
+function buildDeviceColumn(result, index) {
+  const col = document.createElement('div');
+  col.className = 'column';
+
+  const header = document.createElement('div');
+  header.className = 'column-header';
+
+  const h2 = document.createElement('h2');
+  h2.textContent = result.name;
+  header.appendChild(h2);
+
+  const info = document.createElement('span');
+  info.className = 'device-info';
+  info.textContent = `${result.width}\u00d7${result.height} @${result.scaleFactor}x`;
+  header.appendChild(info);
+
+  col.appendChild(header);
+
+  if (result.dataUrl) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'screenshot-wrapper';
+    wrapper.setAttribute('role', 'button');
+    wrapper.setAttribute('tabindex', '0');
+    wrapper.setAttribute('aria-label', `Enlarge ${result.name} screenshot`);
+
+    const img = document.createElement('img');
+    img.src = result.dataUrl;
+    img.alt = `${result.name} screenshot (${result.width}x${result.height})`;
+    img.addEventListener('error', () => {
+      wrapper.innerHTML = '<div class="screenshot-error">Image failed to load</div>';
+    });
+    wrapper.appendChild(img);
+
+    const overlay = document.createElement('div');
+    overlay.className = 'actions-overlay';
+
+    const dlBtn = document.createElement('button');
+    dlBtn.className = 'overlay-btn';
+    dlBtn.title = 'Download PNG';
+    dlBtn.setAttribute('aria-label', `Download ${result.name} screenshot`);
+    dlBtn.innerHTML = ICON_DOWNLOAD + '<span class="overlay-btn-label">DL</span>';
+    dlBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      downloadImage(result);
+    });
+    overlay.appendChild(dlBtn);
+
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'overlay-btn';
+    copyBtn.title = 'Copy to clipboard';
+    copyBtn.setAttribute('aria-label', `Copy ${result.name} screenshot to clipboard`);
+    copyBtn.innerHTML = ICON_COPY + '<span class="overlay-btn-label">Copy</span>';
+    copyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      copyImage(result, copyBtn);
+    });
+    overlay.appendChild(copyBtn);
+
+    wrapper.appendChild(overlay);
+
+    wrapper.addEventListener('click', () => openModal(index));
+    wrapper.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openModal(index);
+      }
+    });
+
+    col.appendChild(wrapper);
+  } else {
+    const errorDiv = document.createElement('div');
+    errorDiv.className = 'screenshot-error';
+    errorDiv.textContent = result.error || 'Failed to capture';
+    col.appendChild(errorDiv);
+  }
+
+  return col;
+}
+
+function selectedTab() {
+  return session && session.tabs[selectedTabIndex];
+}
+
+function selectedCapture() {
+  const t = selectedTab();
+  return t && t.capture ? t.capture : null;
+}
+
 function getHostname() {
+  const t = selectedTab();
   try {
-    return new URL(meta.url).hostname;
+    return new URL(t && t.url || '').hostname;
   } catch {
     return 'screenshot';
   }
@@ -363,7 +594,8 @@ ${deviceCards}
 
 function openModal(index) {
   currentModalIndex = index;
-  const result = results[index];
+  const cap = selectedCapture();
+  const result = cap && cap.results && cap.results[index];
   if (!result || !result.dataUrl) return;
 
   modalImg.src = result.dataUrl;
@@ -381,7 +613,8 @@ function closeModal() {
 }
 
 function navigateModal(direction) {
-  const validIndices = results
+  const all = selectedCapture()?.results || [];
+  const validIndices = all
     .map((r, i) => r.dataUrl ? i : -1)
     .filter(i => i >= 0);
 
@@ -403,6 +636,19 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft') navigateModal(-1);
   if (e.key === 'ArrowRight') navigateModal(1);
 });
+
+// Real enabling logic lives in Task 10 (session-wide ZIP). For now,
+// just unconditionally show the buttons once the session is loaded.
+function updateToolbarButtons() {
+  const btn = document.getElementById('downloadAllBtn');
+  if (btn) btn.disabled = false;
+}
+
+// Real retry handler is wired in Task 9. Stub here so the sidebar
+// buttons don't throw if someone clicks them mid-implementation.
+function handleRetryTab(_tabIndex) {
+  console.warn('handleRetryTab not yet wired (Task 9)');
+}
 
 // --- Toolbar actions ---
 
