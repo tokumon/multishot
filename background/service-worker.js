@@ -638,14 +638,18 @@ async function retrySessionTab(sessionId, tabIndex) {
   const tabEntry = session.tabs[tabIndex];
   if (!tabEntry) return;
 
+  // Snapshot BEFORE updateSessionTab, which mutates tabEntry in place via
+  // Object.assign and would null captureId out from under us.
+  const previousCaptureId = tabEntry.captureId;
+
   updateSessionTab(sessionId, tabIndex, {
     status: 'capturing', error: null, captureId: null,
   });
 
-  // If the original captureId exists, drop its stored images so memory
-  // doesn't leak on repeated retries.
-  if (tabEntry.captureId && captureStore[tabEntry.captureId]) {
-    delete captureStore[tabEntry.captureId];
+  // Drop the previous capture's stored images so memory doesn't leak
+  // across repeated retries.
+  if (previousCaptureId && captureStore[previousCaptureId]) {
+    delete captureStore[previousCaptureId];
   }
 
   try {
@@ -662,8 +666,9 @@ async function retrySessionTab(sessionId, tabIndex) {
   try {
     await chrome.tabs.update(tabEntry.tabId, { active: true });
     await new Promise(r => setTimeout(r, 200));
+    const startTime = Date.now();
     const captureId = await captureAllDevices(
-      tabEntry.tabId, !!session.meta.fullPage, session.meta.enabledDevices,
+      tabEntry.tabId, !!session.meta.fullPage, session.meta.enabledDevices, startTime,
     );
     if (captureId) {
       updateSessionTab(sessionId, tabIndex, { status: 'done', captureId });
