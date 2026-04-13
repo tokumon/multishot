@@ -146,11 +146,11 @@ The data is discarded when the service worker shuts down.
 ### Privacy Policy URL
 GitHub Pages などでホスト:
 ```
-https://(YOUR_GITHUB_USERNAME).github.io/mult-screenshots/PRIVACY.html
+https://(YOUR_GITHUB_USERNAME).github.io/multishot/PRIVACY.html
 ```
 もしくはリポジトリ直リンク:
 ```
-https://github.com/(YOUR_GITHUB_USERNAME)/mult-screenshots/blob/main/PRIVACY.md
+https://github.com/(YOUR_GITHUB_USERNAME)/multishot/blob/main/PRIVACY.md
 ```
 
 ---
