@@ -599,10 +599,17 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
 async function captureSessionTabs(sessionId, enabledDeviceNames) {
   const session = captureSessions[sessionId];
   if (!session) return;
+  // Keep the global captureState flag in 'capturing' for the whole session so
+  // the popup's polling doesn't prematurely re-enable its button between tabs.
+  // captureAllDevices will flip it to 'done'/'error' on each tab; we re-assert
+  // at the top of each iteration so the popup always sees a busy state until
+  // the loop fully completes.
+  captureState.status = 'capturing';
   const startTime = Date.now();
   const { fullPage } = session.meta;
 
   for (let i = 0; i < session.tabs.length; i++) {
+    captureState.status = 'capturing';
     const tabEntry = session.tabs[i];
     updateSessionTab(sessionId, i, { status: 'capturing' });
     try {
