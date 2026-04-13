@@ -11,28 +11,41 @@
   </div>
 
   <div id="mainView">
-    <div class="capture-controls">
-      <div class="segmented-control" role="radiogroup" aria-label="キャプチャ範囲">
-        <input type="radio" id="scopeFull" name="scope" value="full" checked>
-        <label for="scopeFull">フルページ</label>
-        <input type="radio" id="scopeVisible" name="scope" value="visible">
-        <label for="scopeVisible">表示部分</label>
-      </div>
+    <section class="section">
+      <h2 class="section-title">デバイス</h2>
+      <div class="device-list" id="deviceList"></div>
+    </section>
 
-      <div class="segmented-control" role="radiogroup" aria-label="キャプチャ対象">
-        <input type="radio" id="targetCurrent" name="target" value="current" checked>
-        <label for="targetCurrent">このタブ</label>
-        <input type="radio" id="targetAll" name="target" value="all">
-        <label for="targetAll">すべてのタブ</label>
+    <section class="section">
+      <h2 class="section-title">キャプチャ設定</h2>
+      <div class="setting-row">
+        <span class="setting-label">範囲</span>
+        <div class="option-group" role="radiogroup" aria-label="キャプチャ範囲">
+          <input type="radio" id="scopeFull" name="scope" value="full" checked>
+          <label for="scopeFull">フルページ</label>
+          <input type="radio" id="scopeVisible" name="scope" value="visible">
+          <label for="scopeVisible">表示部分</label>
+        </div>
       </div>
+      <div class="setting-row">
+        <span class="setting-label">対象</span>
+        <div class="option-group" role="radiogroup" aria-label="キャプチャ対象">
+          <input type="radio" id="targetCurrent" name="target" value="current" checked>
+          <label for="targetCurrent">このタブ</label>
+          <input type="radio" id="targetAll" name="target" value="all">
+          <label for="targetAll">すべてのタブ</label>
+        </div>
+      </div>
+    </section>
 
-      <button id="captureBtn" class="capture-btn capture-btn-primary">
-        キャプチャ
-        <span class="shortcut-hint" id="shortcutHint"></span>
-      </button>
+    <button id="captureBtn" class="capture-btn capture-btn-primary">
+      キャプチャ
+      <span class="shortcut-hint" id="shortcutHint"></span>
+    </button>
+
+    <div class="shortcut-link-row">
+      <a id="shortcutLink" href="#" class="shortcut-link">⌨ ショートカットをカスタマイズ</a>
     </div>
-
-    <div class="device-list" id="deviceList"></div>
   </div>
 
   <div id="settingsView" class="settings-view">

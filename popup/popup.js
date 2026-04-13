@@ -2,7 +2,7 @@ document.addEventListener('DOMContentLoaded', main);
 
 function main() {
 
-const ids = ['captureBtn','scopeFull','scopeVisible','targetCurrent','targetAll','deviceList','mainView','settingsView','settingsBtn','backBtn','presetList','addPresetBtn','resetPresetsBtn','shortcutHint'];
+const ids = ['captureBtn','scopeFull','scopeVisible','targetCurrent','targetAll','deviceList','mainView','settingsView','settingsBtn','backBtn','presetList','addPresetBtn','resetPresetsBtn','shortcutHint','shortcutLink'];
 for (const id of ids) {
   if (!document.getElementById(id)) console.error('MultiShot: missing element #' + id);
 }
@@ -20,6 +20,7 @@ const presetListEl = document.getElementById('presetList');
 const addPresetBtn = document.getElementById('addPresetBtn');
 const resetPresetsBtn = document.getElementById('resetPresetsBtn');
 const shortcutHint = document.getElementById('shortcutHint');
+const shortcutLink = document.getElementById('shortcutLink');
 if (!settingsBtn || !backBtn || !addPresetBtn || !resetPresetsBtn || !captureBtn) {
   console.error('MultiShot: critical elements missing, aborting');
   return;
@@ -229,6 +230,14 @@ backBtn.addEventListener('click', () => {
 
 addPresetBtn.addEventListener('click', addPreset);
 resetPresetsBtn.addEventListener('click', resetPresets);
+
+// Open Chrome's keyboard shortcut settings (regular <a href> can't open chrome:// URLs)
+if (shortcutLink) {
+  shortcutLink.addEventListener('click', (e) => {
+    e.preventDefault();
+    chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+  });
+}
 
 // Save radio changes
 [scopeFull, scopeVisible, targetCurrent, targetAll].forEach(el => {
