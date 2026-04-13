@@ -593,21 +593,94 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
   return captureId;
 }
 
-// Sequentially capture every tab and open a viewer for each
-async function captureMultipleTabs(tabIds, enabledDeviceNames, fullPage) {
+// Capture every tab in a session sequentially, broadcasting per-tab progress
+// updates so the viewer can live-update its sidebar. Each successful tab
+// stores its captureId on the session entry, failures stay as status: 'error'.
+async function captureSessionTabs(sessionId, enabledDeviceNames) {
+  const session = captureSessions[sessionId];
+  if (!session) return;
   const startTime = Date.now();
-  const captureIds = [];
-  for (let i = 0; i < tabIds.length; i++) {
-    const tabId = tabIds[i];
+  const { fullPage } = session.meta;
+
+  for (let i = 0; i < session.tabs.length; i++) {
+    const tabEntry = session.tabs[i];
+    updateSessionTab(sessionId, i, { status: 'capturing' });
     try {
-      // Make the tab active so Emulation commands target the right tab UI
-      await chrome.tabs.update(tabId, { active: true });
+      await chrome.tabs.update(tabEntry.tabId, { active: true });
       await new Promise(r => setTimeout(r, 200));
-      const id = await captureAllDevices(tabId, !!fullPage, enabledDeviceNames, startTime);
-      if (id) captureIds.push(id);
-    } catch {}
+      const captureId = await captureAllDevices(
+        tabEntry.tabId, !!fullPage, enabledDeviceNames, startTime,
+      );
+      if (captureId) {
+        updateSessionTab(sessionId, i, { status: 'done', captureId });
+      } else {
+        updateSessionTab(sessionId, i, {
+          status: 'error',
+          error: captureState.error || 'キャプチャに失敗しました',
+        });
+      }
+    } catch (e) {
+      updateSessionTab(sessionId, i, {
+        status: 'error',
+        error: e && e.message ? e.message : String(e),
+      });
+    }
   }
-  return captureIds;
+
+  finalizeSession(sessionId);
+}
+
+// Retry a single tab inside an existing session. Used by the viewer's
+// per-tab retry button.
+async function retrySessionTab(sessionId, tabIndex) {
+  const session = captureSessions[sessionId];
+  if (!session) return;
+  const tabEntry = session.tabs[tabIndex];
+  if (!tabEntry) return;
+
+  updateSessionTab(sessionId, tabIndex, {
+    status: 'capturing', error: null, captureId: null,
+  });
+
+  // If the original captureId exists, drop its stored images so memory
+  // doesn't leak on repeated retries.
+  if (tabEntry.captureId && captureStore[tabEntry.captureId]) {
+    delete captureStore[tabEntry.captureId];
+  }
+
+  try {
+    await chrome.tabs.get(tabEntry.tabId);
+  } catch {
+    updateSessionTab(sessionId, tabIndex, {
+      status: 'error',
+      error: 'タブが閉じられています',
+    });
+    finalizeSession(sessionId);
+    return;
+  }
+
+  try {
+    await chrome.tabs.update(tabEntry.tabId, { active: true });
+    await new Promise(r => setTimeout(r, 200));
+    const captureId = await captureAllDevices(
+      tabEntry.tabId, !!session.meta.fullPage, session.meta.enabledDevices,
+    );
+    if (captureId) {
+      updateSessionTab(sessionId, tabIndex, { status: 'done', captureId });
+    } else {
+      updateSessionTab(sessionId, tabIndex, {
+        status: 'error',
+        error: captureState.error || 'キャプチャに失敗しました',
+      });
+    }
+  } catch (e) {
+    updateSessionTab(sessionId, tabIndex, {
+      status: 'error',
+      error: e && e.message ? e.message : String(e),
+    });
+  }
+
+  finalizeSession(sessionId);
 }
 
 // --- Viewer (always new tab) ---
