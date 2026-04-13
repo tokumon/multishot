@@ -1,9 +1,25 @@
 {
   "manifest_version": 3,
   "name": "MultiShot",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Capture screenshots at multiple device sizes with one click",
   "permissions": ["debugger", "activeTab", "storage", "tabs"],
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+M",
+        "mac": "Alt+Shift+M"
+      },
+      "description": "MultiShotのポップアップを開く"
+    },
+    "capture-now": {
+      "suggested_key": {
+        "default": "Alt+Shift+C",
+        "mac": "Alt+Shift+C"
+      },
+      "description": "現在の設定でキャプチャを実行"
+    }
+  },
   "host_permissions": ["<all_urls>"],
   "action": {
     "default_popup": "popup/popup.html",

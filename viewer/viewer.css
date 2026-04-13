@@ -159,23 +159,14 @@ body {
   font-size: 13px;
 }
 
-/* Overlay action buttons on top of the screenshot */
+/* Overlay action buttons on top of the screenshot (always visible) */
 .actions-overlay {
   position: absolute;
   top: 8px;
   right: 8px;
   display: flex;
   gap: 6px;
-  opacity: 0;
-  transform: translateY(-4px);
-  transition: opacity 0.2s, transform 0.2s;
   z-index: 2;
-}
-
-.screenshot-wrapper:hover .actions-overlay,
-.screenshot-wrapper:focus-within .actions-overlay {
-  opacity: 1;
-  transform: translateY(0);
 }
 
 .overlay-btn {

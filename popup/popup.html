@@ -11,19 +11,28 @@
   </div>
 
   <div id="mainView">
-    <div class="device-list" id="deviceList"></div>
+    <div class="capture-controls">
+      <div class="segmented-control" role="radiogroup" aria-label="キャプチャ範囲">
+        <input type="radio" id="scopeFull" name="scope" value="full" checked>
+        <label for="scopeFull">フルページ</label>
+        <input type="radio" id="scopeVisible" name="scope" value="visible">
+        <label for="scopeVisible">表示部分</label>
+      </div>
 
-    <div class="capture-btn-group">
-      <button id="captureFullBtn" class="capture-btn capture-btn-primary" data-mode="full">
-        フルページをキャプチャ
-      </button>
-      <button id="captureVisibleBtn" class="capture-btn capture-btn-secondary" data-mode="visible">
-        表示部分をキャプチャ
-      </button>
-      <button id="captureAllTabsBtn" class="capture-btn capture-btn-secondary" data-mode="allTabs">
-        すべてのタブをキャプチャ
+      <div class="segmented-control" role="radiogroup" aria-label="キャプチャ対象">
+        <input type="radio" id="targetCurrent" name="target" value="current" checked>
+        <label for="targetCurrent">このタブ</label>
+        <input type="radio" id="targetAll" name="target" value="all">
+        <label for="targetAll">すべてのタブ</label>
+      </div>
+
+      <button id="captureBtn" class="capture-btn capture-btn-primary">
+        キャプチャ
+        <span class="shortcut-hint" id="shortcutHint"></span>
       </button>
     </div>
+
+    <div class="device-list" id="deviceList"></div>
   </div>
 
   <div id="settingsView" class="settings-view">

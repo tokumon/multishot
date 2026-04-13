@@ -521,7 +521,7 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
 }
 
 // Sequentially capture every tab and open a viewer for each
-async function captureMultipleTabs(tabIds, enabledDeviceNames) {
+async function captureMultipleTabs(tabIds, enabledDeviceNames, fullPage) {
   const startTime = Date.now();
   const captureIds = [];
   for (let i = 0; i < tabIds.length; i++) {
@@ -530,7 +530,7 @@ async function captureMultipleTabs(tabIds, enabledDeviceNames) {
       // Make the tab active so Emulation commands target the right tab UI
       await chrome.tabs.update(tabId, { active: true });
       await new Promise(r => setTimeout(r, 200));
-      const id = await captureAllDevices(tabId, false, enabledDeviceNames, startTime);
+      const id = await captureAllDevices(tabId, !!fullPage, enabledDeviceNames, startTime);
       if (id) captureIds.push(id);
     } catch {}
   }
@@ -546,6 +546,50 @@ async function openViewer(captureId) {
 
 // --- Message handler ---
 
+// --- Keyboard shortcut handler ---
+chrome.commands.onCommand.addListener(async (command) => {
+  if (command !== 'capture-now') return;
+
+  // Don't start a second capture while one is in progress
+  if (captureState.status === 'capturing') return;
+
+  // Read the user's last-used settings
+  const { captureSettings, deviceEnabledState } = await chrome.storage.local.get([
+    'captureSettings', 'deviceEnabledState',
+  ]);
+  const scope = captureSettings?.scope || 'full';
+  const target = captureSettings?.target || 'current';
+  const fullPage = scope === 'full';
+
+  const allDevices = await getDevices();
+  const enabled = allDevices
+    .filter(d => (deviceEnabledState || {})[d.name] !== false)
+    .map(d => d.name);
+
+  if (enabled.length === 0) return;
+
+  if (target === 'all') {
+    const tabs = await chrome.tabs.query({ currentWindow: true });
+    const validTabs = tabs.filter(t => t.url
+      && !t.url.startsWith('chrome://')
+      && !t.url.startsWith('chrome-extension://')
+      && !t.url.includes('chromewebstore.google.com'));
+    if (validTabs.length === 0) return;
+    resetState();
+    captureMultipleTabs(validTabs.map(t => t.id), enabled, fullPage).then(ids => {
+      for (const id of ids) openViewer(id);
+    });
+  } else {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab || !tab.url) return;
+    if (tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://') || tab.url.includes('chromewebstore.google.com')) return;
+    resetState();
+    captureAllDevices(tab.id, fullPage, enabled).then(captureId => {
+      if (captureId) openViewer(captureId);
+    });
+  }
+});
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'startCapture') {
     const { tabId, fullPage, enabledDevices } = msg;
@@ -557,8 +601,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === 'startCaptureAllTabs') {
-    const { tabIds, enabledDevices } = msg;
-    captureMultipleTabs(tabIds, enabledDevices).then(ids => {
+    const { tabIds, enabledDevices, fullPage } = msg;
+    captureMultipleTabs(tabIds, enabledDevices, fullPage).then(ids => {
       for (const id of ids) openViewer(id);
     });
     sendResponse({ ok: true });

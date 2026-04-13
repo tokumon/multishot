@@ -2,14 +2,15 @@ document.addEventListener('DOMContentLoaded', main);
 
 function main() {
 
-const ids = ['captureFullBtn','captureVisibleBtn','captureAllTabsBtn','deviceList','mainView','settingsView','settingsBtn','backBtn','presetList','addPresetBtn','resetPresetsBtn'];
+const ids = ['captureBtn','scopeFull','scopeVisible','targetCurrent','targetAll','deviceList','mainView','settingsView','settingsBtn','backBtn','presetList','addPresetBtn','resetPresetsBtn','shortcutHint'];
 for (const id of ids) {
   if (!document.getElementById(id)) console.error('MultiShot: missing element #' + id);
 }
-const captureFullBtn = document.getElementById('captureFullBtn');
-const captureVisibleBtn = document.getElementById('captureVisibleBtn');
-const captureAllTabsBtn = document.getElementById('captureAllTabsBtn');
-const captureBtns = [captureFullBtn, captureVisibleBtn, captureAllTabsBtn];
+const captureBtn = document.getElementById('captureBtn');
+const scopeFull = document.getElementById('scopeFull');
+const scopeVisible = document.getElementById('scopeVisible');
+const targetCurrent = document.getElementById('targetCurrent');
+const targetAll = document.getElementById('targetAll');
 const deviceListEl = document.getElementById('deviceList');
 const mainView = document.getElementById('mainView');
 const settingsView = document.getElementById('settingsView');
@@ -18,16 +19,11 @@ const backBtn = document.getElementById('backBtn');
 const presetListEl = document.getElementById('presetList');
 const addPresetBtn = document.getElementById('addPresetBtn');
 const resetPresetsBtn = document.getElementById('resetPresetsBtn');
-if (!settingsBtn || !backBtn || !addPresetBtn || !resetPresetsBtn || !captureFullBtn) {
+const shortcutHint = document.getElementById('shortcutHint');
+if (!settingsBtn || !backBtn || !addPresetBtn || !resetPresetsBtn || !captureBtn) {
   console.error('MultiShot: critical elements missing, aborting');
   return;
 }
-
-const BTN_DEFAULT_LABELS = {
-  full: 'フルページをキャプチャ',
-  visible: '表示部分をキャプチャ',
-  allTabs: 'すべてのタブをキャプチャ',
-};
 
 let pollInterval = null;
 let currentDevices = [];
@@ -37,6 +33,32 @@ function getDeviceIcon(width) {
   if (width >= 1200) return '🖥';
   if (width >= 600) return '📋';
   return '📱';
+}
+
+function getCurrentScope() {
+  return scopeFull.checked ? 'full' : 'visible';
+}
+
+function getCurrentTarget() {
+  return targetAll.checked ? 'all' : 'current';
+}
+
+async function saveCaptureSettings() {
+  await chrome.storage.local.set({
+    captureSettings: {
+      scope: getCurrentScope(),
+      target: getCurrentTarget(),
+    },
+  });
+}
+
+async function loadCaptureSettings() {
+  const { captureSettings } = await chrome.storage.local.get('captureSettings');
+  if (!captureSettings) return;
+  if (captureSettings.scope === 'visible') scopeVisible.checked = true;
+  else scopeFull.checked = true;
+  if (captureSettings.target === 'all') targetAll.checked = true;
+  else targetCurrent.checked = true;
 }
 
 async function loadDevices() {
@@ -95,7 +117,7 @@ function renderDeviceList() {
       deviceEnabled[d.name] = checkbox.checked;
       row.classList.toggle('device-disabled', !checkbox.checked);
       saveEnabledState();
-      updateCaptureBtns();
+      updateCaptureBtn();
     });
     toggleLabel.appendChild(checkbox);
 
@@ -106,21 +128,25 @@ function renderDeviceList() {
     row.appendChild(toggleLabel);
     deviceListEl.appendChild(row);
   });
-  updateCaptureBtns();
+  updateCaptureBtn();
 }
 
-function updateCaptureBtns() {
-  const count = getEnabledDeviceNames().length;
-  const capturing = captureFullBtn.dataset.capturing === 'true';
-  if (capturing) return;
+let storedShortcut = '';
 
-  for (const btn of captureBtns) {
-    btn.disabled = count === 0;
-    const mode = btn.dataset.mode;
-    if (count === 0) {
-      btn.textContent = 'デバイスを選択してください';
-    } else {
-      btn.textContent = BTN_DEFAULT_LABELS[mode];
+function updateCaptureBtn() {
+  const count = getEnabledDeviceNames().length;
+  if (captureBtn.dataset.capturing === 'true') return;
+  if (count === 0) {
+    captureBtn.disabled = true;
+    captureBtn.textContent = 'デバイスを選択してください';
+  } else {
+    captureBtn.disabled = false;
+    captureBtn.textContent = 'キャプチャ';
+    if (storedShortcut) {
+      const span = document.createElement('span');
+      span.className = 'shortcut-hint';
+      span.textContent = storedShortcut;
+      captureBtn.appendChild(span);
     }
   }
 }
@@ -204,8 +230,26 @@ backBtn.addEventListener('click', () => {
 addPresetBtn.addEventListener('click', addPreset);
 resetPresetsBtn.addEventListener('click', resetPresets);
 
+// Save radio changes
+[scopeFull, scopeVisible, targetCurrent, targetAll].forEach(el => {
+  el.addEventListener('change', saveCaptureSettings);
+});
+
+async function loadShortcut() {
+  try {
+    const commands = await chrome.commands.getAll();
+    const cmd = commands.find(c => c.name === 'capture-now');
+    if (cmd && cmd.shortcut) {
+      storedShortcut = cmd.shortcut;
+      updateCaptureBtn();
+    }
+  } catch {}
+}
+
 async function init() {
+  await loadCaptureSettings();
   await loadDevices();
+  await loadShortcut();
   const state = await chrome.runtime.sendMessage({ type: 'getState' });
   if (state.status === 'capturing') {
     setCapturing(true);
@@ -214,16 +258,14 @@ async function init() {
 }
 
 function setCapturing(isCapturing) {
-  for (const btn of captureBtns) {
-    btn.disabled = isCapturing;
-    if (isCapturing) {
-      btn.dataset.capturing = 'true';
-      btn.textContent = btn === captureFullBtn ? 'キャプチャ中...' : BTN_DEFAULT_LABELS[btn.dataset.mode];
-    } else {
-      btn.dataset.capturing = '';
-    }
+  captureBtn.disabled = isCapturing;
+  if (isCapturing) {
+    captureBtn.dataset.capturing = 'true';
+    captureBtn.innerHTML = 'キャプチャ中...';
+  } else {
+    captureBtn.dataset.capturing = '';
+    updateCaptureBtn();
   }
-  if (!isCapturing) updateCaptureBtns();
 }
 
 function startPolling() {
@@ -244,18 +286,21 @@ function stopPolling() {
   }
 }
 
-async function handleCapture(mode) {
+async function handleCapture() {
   const enabledNames = getEnabledDeviceNames();
   if (enabledNames.length === 0) return;
 
-  if (mode === 'allTabs') {
-    // Capture every tab in the current window
+  const scope = getCurrentScope();    // 'full' | 'visible'
+  const target = getCurrentTarget();  // 'current' | 'all'
+  const fullPage = scope === 'full';
+
+  if (target === 'all') {
     const tabs = await chrome.tabs.query({ currentWindow: true });
     const validTabs = tabs.filter(t => t.url && !t.url.startsWith('chrome://') && !t.url.startsWith('chrome-extension://') && !t.url.includes('chromewebstore.google.com'));
 
     if (validTabs.length === 0) {
-      captureAllTabsBtn.textContent = 'キャプチャ可能なタブなし';
-      setTimeout(() => updateCaptureBtns(), 1500);
+      captureBtn.innerHTML = 'キャプチャ可能なタブなし';
+      setTimeout(() => updateCaptureBtn(), 1500);
       return;
     }
 
@@ -266,19 +311,19 @@ async function handleCapture(mode) {
       type: 'startCaptureAllTabs',
       tabIds: validTabs.map(t => t.id),
       enabledDevices: enabledNames,
+      fullPage,
     });
     startPolling();
     return;
   }
 
-  // Single tab capture (full or visible)
+  // Single (current) tab
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || !tab.url) return;
 
   if (tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://') || tab.url.includes('chromewebstore.google.com')) {
-    const btn = mode === 'full' ? captureFullBtn : captureVisibleBtn;
-    btn.textContent = 'このページはキャプチャできません';
-    setTimeout(() => updateCaptureBtns(), 1500);
+    captureBtn.innerHTML = 'このページはキャプチャできません';
+    setTimeout(() => updateCaptureBtn(), 1500);
     return;
   }
 
@@ -288,15 +333,21 @@ async function handleCapture(mode) {
   chrome.runtime.sendMessage({
     type: 'startCapture',
     tabId: tab.id,
-    fullPage: mode === 'full',
+    fullPage,
     enabledDevices: enabledNames,
   });
   startPolling();
 }
 
-captureFullBtn.addEventListener('click', () => handleCapture('full'));
-captureVisibleBtn.addEventListener('click', () => handleCapture('visible'));
-captureAllTabsBtn.addEventListener('click', () => handleCapture('allTabs'));
+captureBtn.addEventListener('click', handleCapture);
+
+// Enter key in popup = trigger capture
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !captureBtn.disabled && captureBtn.dataset.capturing !== 'true') {
+    e.preventDefault();
+    handleCapture();
+  }
+});
 
 init();
 
