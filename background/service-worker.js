@@ -763,6 +763,10 @@ chrome.commands.onCommand.addListener(async (command) => {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'startCapture') {
     const { tabId, fullPage, enabledDevices } = msg;
+    if (captureState.status === 'capturing') {
+      sendResponse({ ok: false, error: 'busy' });
+      return true;
+    }
     (async () => {
       let info = { tabId, url: '', title: '', favicon: '' };
       try {
@@ -772,13 +776,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const sessionId = createSession([info], { enabledDevices, fullPage });
       await openSessionViewer(sessionId);
       captureSessionTabs(sessionId, enabledDevices);
-    })();
+    })().catch(e => console.error('startCapture failed:', e));
     sendResponse({ ok: true });
     return true;
   }
 
   if (msg.type === 'startCaptureAllTabs') {
     const { tabIds, enabledDevices, fullPage } = msg;
+    if (captureState.status === 'capturing') {
+      sendResponse({ ok: false, error: 'busy' });
+      return true;
+    }
     (async () => {
       const tabInfos = [];
       for (const tabId of tabIds) {
@@ -793,7 +801,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const sessionId = createSession(tabInfos, { enabledDevices, fullPage });
       await openSessionViewer(sessionId);
       captureSessionTabs(sessionId, enabledDevices);
-    })();
+    })().catch(e => console.error('startCaptureAllTabs failed:', e));
     sendResponse({ ok: true });
     return true;
   }
