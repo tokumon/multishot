@@ -233,15 +233,16 @@ body {
   transition: background 0.15s, color 0.15s, border-color 0.15s;
   user-select: none;
   position: relative;
+  z-index: 1;
 }
 
 .option-group label:first-of-type {
   border-radius: 4px 0 0 4px;
-  border-right: none;
 }
 
 .option-group label:last-of-type {
   border-radius: 0 4px 4px 0;
+  margin-left: -1px;
 }
 
 .option-group label:hover {
@@ -249,13 +250,14 @@ body {
   background: #262626;
 }
 
-/* Selected state: cyan accent + bold + check mark */
+/* Selected state: cyan accent + bold + check mark. z-index:2 brings it
+   forward so its cyan border overlaps the neighbor's right/left edge. */
 .option-group input[type="radio"]:checked + label {
   background: rgba(79, 195, 247, 0.15);
   color: #4fc3f7;
   border-color: #4fc3f7;
   font-weight: 600;
-  z-index: 1;
+  z-index: 2;
 }
 
 .option-group input[type="radio"]:checked + label::before {
