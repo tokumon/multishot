@@ -30,6 +30,77 @@ let captureState = {
 
 const captureStore = {}; // { captureId: { results, meta } }
 
+// --- Session index: groups multiple captureStore entries per capture run ---
+// See docs/superpowers/specs/2026-04-13-gallery-viewer-design.md
+const captureSessions = {};
+
+function generateSessionId() {
+  return 's_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+// Create an in-memory session for a set of target tabs. `tabInfos` is an array of
+// { tabId, url, title, favicon } objects. `meta` is { enabledDevices, fullPage }.
+function createSession(tabInfos, meta) {
+  const sessionId = generateSessionId();
+  captureSessions[sessionId] = {
+    createdAt: new Date().toISOString(),
+    status: 'capturing',
+    viewerTabId: null, // set by openSessionViewer once the viewer tab is created
+    tabs: tabInfos.map((info, i) => ({
+      tabIndex: i,
+      tabId: info.tabId,
+      url: info.url || '',
+      title: info.title || '',
+      favicon: info.favicon || '',
+      status: 'pending',
+      captureId: null,
+      error: null,
+    })),
+    meta: {
+      enabledDevices: meta.enabledDevices || [],
+      fullPage: !!meta.fullPage,
+    },
+  };
+  return sessionId;
+}
+
+// Patch one tab entry inside a session and broadcast the change to any
+// listening viewer. `patch` fields are shallow-merged over the existing tab.
+function updateSessionTab(sessionId, tabIndex, patch) {
+  const session = captureSessions[sessionId];
+  if (!session) return;
+  const tab = session.tabs[tabIndex];
+  if (!tab) return;
+  Object.assign(tab, patch);
+  broadcastSessionUpdate(sessionId, tabIndex, patch);
+}
+
+// Send a sessionUpdate to all extension contexts. The viewer filters by sessionId.
+function broadcastSessionUpdate(sessionId, tabIndex, patch) {
+  try {
+    chrome.runtime.sendMessage({
+      type: 'sessionUpdate',
+      sessionId,
+      tabIndex,
+      patch,
+    }).catch(() => { /* no listener is fine */ });
+  } catch { /* ignore */ }
+}
+
+// Mark the session overall as 'done' once every tab has a terminal status.
+function finalizeSession(sessionId) {
+  const session = captureSessions[sessionId];
+  if (!session) return;
+  const allTerminal = session.tabs.every(t => t.status === 'done' || t.status === 'error');
+  if (allTerminal) {
+    session.status = 'done';
+    try {
+      chrome.runtime.sendMessage({ type: 'sessionStatus', sessionId, status: 'done' })
+        .catch(() => {});
+    } catch {}
+  }
+}
+
 function resetState() {
   captureState = {
     status: 'idle',
