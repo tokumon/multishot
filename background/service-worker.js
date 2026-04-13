@@ -214,7 +214,7 @@ async function waitForPageStable(tabId, progressInfo) {
       if (!pageLoaded || !minWaitDone) return;
       clearTimeout(idleTimer);
       if (pendingRequests <= 0) {
-        idleTimer = setTimeout(finish, 500);
+        idleTimer = setTimeout(finish, 300);
       }
     };
 
@@ -222,14 +222,13 @@ async function waitForPageStable(tabId, progressInfo) {
       if (source.tabId !== tabId) return;
       if (method === 'Page.loadEventFired') {
         pageLoaded = true;
-        // Inject progress bar as soon as DOM is ready
         if (progressInfo && progressInfo.render) {
           progressInfo.render('ページ読み込み中');
         }
         setTimeout(() => {
           minWaitDone = true;
           trySettle();
-        }, 800);
+        }, 400);
       } else if (method === 'Network.requestWillBeSent') {
         pendingRequests++;
         clearTimeout(idleTimer);
@@ -406,7 +405,8 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
             : { angle: 0, type: 'portraitPrimary' },
         });
 
-        if (device.userAgent) {
+        const hasUaOverride = !!device.userAgent;
+        if (hasUaOverride) {
           await sendCommand(tabId, 'Emulation.setUserAgentOverride', {
             userAgent: device.userAgent,
           });
@@ -418,9 +418,20 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
 
         updateProgress(i + 1, devices.length, device.name);
 
+        // Reload is needed when UA changes so UA-sensitive sites
+        // (e.g. rakuten.co.jp) serve the mobile HTML. Desktop (no UA
+        // override) skips reload for speed.
+        if (hasUaOverride) {
+          currentStep = 'モバイル版を読み込み中';
+          render();
+          await sendCommand(tabId, 'Page.reload', { ignoreCache: false });
+          await waitForPageStable(tabId, {
+            current: i + 1, total: devices.length, deviceName: device.name, siteName, render,
+          });
+        }
+
         if (fullPage) {
-          // Full page mode: skip reload. Use pre-scroll to trigger lazy-loaded
-          // images, then captureBeyondViewport for full page capture.
+          // Trigger lazy-loaded images via pre-scroll (cheaper than reload)
           currentStep = 'コンテンツ読み込み中';
           render();
           await sendCommand(tabId, 'Runtime.evaluate', {
@@ -436,7 +447,6 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
             awaitPromise: true,
           });
         } else {
-          // Visible mode: brief settle after viewport change
           currentStep = 'スクリーンショット撮影中';
           render();
           await new Promise(r => setTimeout(r, 200));
@@ -477,6 +487,11 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
     }
   } finally {
     clearInterval(pulseTimer);
+    // Ensure the progress pill is removed even if a race condition
+    // re-injected it after the last captureScreenshot
+    try {
+      await sendCommand(tabId, 'Runtime.evaluate', { expression: removeProgressBar() });
+    } catch {}
   }
 
   // Restore original state
@@ -487,8 +502,12 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
   try { await chrome.debugger.detach({ tabId }); } catch {}
   chrome.debugger.onDetach.removeListener(onDetach);
 
-  // No final reload needed: visible mode never touched the page state,
-  // and full-page mode uses pre-scroll which we restore programmatically.
+  // Reload the tab only if we changed UA mid-capture (which caused Page.reload
+  // to fetch mobile HTML). Otherwise the original page state is intact.
+  const changedUa = devices.some(d => !!d.userAgent);
+  if (changedUa) {
+    try { await chrome.tabs.reload(tabId); } catch {}
+  }
 
   captureStore[captureId] = {
     results,
