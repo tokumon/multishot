@@ -86,10 +86,6 @@ function hostFromUrl(u) {
   try { return new URL(u).hostname; } catch { return ''; }
 }
 
-function showError(message) {
-  loading.innerHTML = `<p class="loading-error">${message}</p>`;
-}
-
 function renderSessionHeader() {
   if (session.tabs.length === 1) {
     const t = session.tabs[0];
@@ -282,12 +278,6 @@ function renderMainPane() {
   comparison.appendChild(columnsDiv);
 }
 
-function renderComparison() {
-  // Retained only so any stray reference doesn't crash. New code paths use
-  // renderMainPane() which calls buildDeviceColumn directly.
-  renderMainPane();
-}
-
 function buildDeviceColumn(result, index) {
   const col = document.createElement('div');
   col.className = 'column';
@@ -427,11 +417,6 @@ async function copyImage(result, btn) {
 
 function dataUrlToBase64(dataUrl) {
   return dataUrl.split(',')[1];
-}
-
-async function dataUrlToBlob(dataUrl) {
-  const res = await fetch(dataUrl);
-  return res.blob();
 }
 
 async function downloadZip() {
