@@ -643,6 +643,56 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight') navigateModal(1);
 });
 
+// Merge a patch into the local session state. Also refreshes the
+// sidebar row for that tab and, if the patch changed the selected tab,
+// the main pane.
+function applyTabPatch(tabIndex, patch) {
+  const tab = session.tabs[tabIndex];
+  if (!tab) return;
+  Object.assign(tab, patch);
+
+  // Replace the sidebar row in place so we don't lose scroll position.
+  const row = sidebarList.querySelector(`.sidebar-item[data-tab-index="${tabIndex}"]`);
+  if (row) {
+    const rebuilt = buildSidebarItem(tab, tabIndex);
+    row.replaceWith(rebuilt);
+  }
+
+  if (tabIndex === selectedTabIndex) renderMainPane();
+  renderSessionHeader();
+  updateToolbarButtons();
+}
+
+// Fetch the captureStore entry for a freshly-completed tab and attach
+// it to the local session so renderMainPane / pickThumbDataUrl can use it.
+async function hydrateTabCapture(tabIndex) {
+  const tab = session.tabs[tabIndex];
+  if (!tab || !tab.captureId || tab.capture) return;
+  try {
+    const capture = await chrome.runtime.sendMessage({
+      type: 'getCapture', captureId: tab.captureId,
+    });
+    if (capture) {
+      applyTabPatch(tabIndex, { capture });
+    }
+  } catch { /* ignore */ }
+}
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!session || !msg) return;
+  if (msg.type !== 'sessionUpdate') return;
+  if (msg.sessionId !== sessionId) return;
+
+  applyTabPatch(msg.tabIndex, msg.patch || {});
+
+  // If the tab just became 'done' with a captureId, fetch its capture
+  // data so thumbnails and the main pane can show actual images.
+  const patch = msg.patch || {};
+  if (patch.status === 'done' && patch.captureId) {
+    hydrateTabCapture(msg.tabIndex);
+  }
+});
+
 // Real enabling logic lives in Task 10 (session-wide ZIP). For now,
 // just unconditionally show the buttons once the session is loaded.
 function updateToolbarButtons() {
@@ -650,10 +700,14 @@ function updateToolbarButtons() {
   if (btn) btn.disabled = false;
 }
 
-// Real retry handler is wired in Task 9. Stub here so the sidebar
-// buttons don't throw if someone clicks them mid-implementation.
-function handleRetryTab(_tabIndex) {
-  console.warn('handleRetryTab not yet wired (Task 9)');
+function handleRetryTab(tabIndex) {
+  const tab = session.tabs[tabIndex];
+  if (!tab) return;
+  // Optimistic local update — background will broadcast the same thing,
+  // but reflecting it immediately avoids a flicker.
+  applyTabPatch(tabIndex, { status: 'capturing', error: null, captureId: null });
+  if (tabIndex === selectedTabIndex) renderMainPane();
+  chrome.runtime.sendMessage({ type: 'retryTab', sessionId, tabIndex });
 }
 
 // --- Toolbar actions ---
