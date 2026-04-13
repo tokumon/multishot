@@ -30,6 +30,79 @@ let captureState = {
 
 const captureStore = {}; // { captureId: { results, meta } }
 
+// --- Session index: groups multiple captureStore entries per capture run ---
+// See docs/superpowers/specs/2026-04-13-gallery-viewer-design.md
+const captureSessions = {};
+
+function generateSessionId() {
+  return 's_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+// Create an in-memory session for a set of target tabs. `tabInfos` is an array of
+// { tabId, url, title, favicon } objects. `meta` is { enabledDevices, fullPage }.
+function createSession(tabInfos, meta) {
+  const sessionId = generateSessionId();
+  captureSessions[sessionId] = {
+    createdAt: new Date().toISOString(),
+    status: 'capturing',
+    viewerTabId: null, // set by openSessionViewer once the viewer tab is created
+    tabs: tabInfos.map((info, i) => ({
+      tabIndex: i,
+      tabId: info.tabId,
+      url: info.url || '',
+      title: info.title || '',
+      favicon: info.favicon || '',
+      status: 'pending',
+      captureId: null,
+      error: null,
+    })),
+    meta: {
+      enabledDevices: meta.enabledDevices || [],
+      fullPage: !!meta.fullPage,
+    },
+  };
+  return sessionId;
+}
+
+// Patch one tab entry inside a session and broadcast the change to any
+// listening viewer. `patch` fields are shallow-merged over the existing tab.
+function updateSessionTab(sessionId, tabIndex, patch) {
+  const session = captureSessions[sessionId];
+  if (!session) return;
+  const tab = session.tabs[tabIndex];
+  if (!tab) return;
+  Object.assign(tab, patch);
+  broadcastSessionUpdate(sessionId, tabIndex, patch);
+}
+
+// Send a sessionUpdate to all extension contexts. The viewer filters by sessionId.
+function broadcastSessionUpdate(sessionId, tabIndex, patch) {
+  try {
+    chrome.runtime.sendMessage({
+      type: 'sessionUpdate',
+      sessionId,
+      tabIndex,
+      patch,
+    }).catch(() => { /* no listener is fine */ });
+  } catch { /* ignore */ }
+}
+
+// Mark the session overall as 'done' once every tab has a terminal status.
+// Call this AFTER the final updateSessionTab that sets a terminal status —
+// otherwise the session will silently stay in 'capturing' forever.
+function finalizeSession(sessionId) {
+  const session = captureSessions[sessionId];
+  if (!session) return;
+  const allTerminal = session.tabs.every(t => t.status === 'done' || t.status === 'error');
+  if (allTerminal) {
+    session.status = 'done';
+    try {
+      chrome.runtime.sendMessage({ type: 'sessionStatus', sessionId, status: 'done' })
+        .catch(() => { /* no listener is fine */ });
+    } catch {}
+  }
+}
+
 function resetState() {
   captureState = {
     status: 'idle',
@@ -247,7 +320,7 @@ async function waitForPageStable(tabId, progressInfo) {
 
 // --- Main capture ---
 
-async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeOverride) {
+async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeOverride, sessionContext) {
   const captureId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
   captureState.status = 'capturing';
@@ -278,37 +351,6 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
 
   captureState.progress.total = devices.length;
   updateBadge('...');
-
-  // --- FAST PATH ---
-  // Single device, visible mode, default UA (desktop) → no debugger needed.
-  // Just use chrome.tabs.captureVisibleTab. Takes ~200ms total.
-  if (!fullPage && devices.length === 1 && !devices[0].userAgent) {
-    try {
-      const device = devices[0];
-      const tab = await chrome.tabs.get(tabId);
-      const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
-      captureStore[captureId] = {
-        results: [{
-          name: device.name,
-          width: device.width,
-          height: device.height,
-          scaleFactor: device.deviceScaleFactor || 1,
-          dataUrl,
-        }],
-        meta: {
-          url: targetUrl,
-          title: targetTitle,
-          timestamp: new Date().toISOString(),
-          fullPage: false,
-        },
-      };
-      captureState.status = 'done';
-      updateBadge('✓');
-      return captureId;
-    } catch (e) {
-      // Fall through to debugger path if captureVisibleTab fails
-    }
-  }
 
   try {
     await chrome.debugger.attach({ tabId }, '1.3');
@@ -349,6 +391,8 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
     if (pulsePaused) return;
     if (stepOverride) currentStep = stepOverride;
     const device = devices[currentDeviceIdx];
+    // In-page pill injection (harmless on background tabs, kept as a fallback
+    // for anyone calling captureAllDevices without a sessionContext).
     try {
       sendCommand(tabId, 'Runtime.evaluate', {
         expression: injectProgressBar(
@@ -357,6 +401,22 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
         ),
       }).catch(() => {});
     } catch {}
+    // Broadcast to the viewer so its floating pill can mirror this state.
+    if (sessionContext) {
+      try {
+        chrome.runtime.sendMessage({
+          type: 'captureProgress',
+          sessionId: sessionContext.sessionId,
+          tabIndex: sessionContext.tabIndex,
+          deviceIdx: currentDeviceIdx + 1,
+          deviceCount: devices.length,
+          deviceName: device.name,
+          siteName,
+          step: currentStep,
+          elapsed: elapsed(),
+        }).catch(() => {});
+      } catch {}
+    }
   };
 
   // Pulse the progress pill every 500ms so elapsed time ticks up
@@ -520,31 +580,168 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
   return captureId;
 }
 
-// Sequentially capture every tab and open a viewer for each
-async function captureMultipleTabs(tabIds, enabledDeviceNames, fullPage) {
+// Capture every tab in a session sequentially, broadcasting per-tab progress
+// updates so the viewer can live-update its sidebar. Each successful tab
+// stores its captureId on the session entry, failures stay as status: 'error'.
+async function captureSessionTabs(sessionId, enabledDeviceNames) {
+  const session = captureSessions[sessionId];
+  if (!session) return;
+  // Keep the global captureState flag in 'capturing' for the whole session so
+  // the popup's polling doesn't prematurely re-enable its button between tabs.
+  // captureAllDevices will flip it to 'done'/'error' on each tab; we re-assert
+  // at the top of each iteration so the popup always sees a busy state until
+  // the loop fully completes.
+  captureState.status = 'capturing';
   const startTime = Date.now();
-  const captureIds = [];
-  for (let i = 0; i < tabIds.length; i++) {
-    const tabId = tabIds[i];
+  const { fullPage } = session.meta;
+
+  for (let i = 0; i < session.tabs.length; i++) {
+    captureState.status = 'capturing';
+    const tabEntry = session.tabs[i];
+    updateSessionTab(sessionId, i, { status: 'capturing' });
     try {
-      // Make the tab active so Emulation commands target the right tab UI
-      await chrome.tabs.update(tabId, { active: true });
-      await new Promise(r => setTimeout(r, 200));
-      const id = await captureAllDevices(tabId, !!fullPage, enabledDeviceNames, startTime);
-      if (id) captureIds.push(id);
+      // Do NOT activate the target tab — the viewer stays focused during
+      // the whole session. captureAllDevices uses the CDP debugger, which
+      // works on background tabs.
+      const captureId = await captureAllDevices(
+        tabEntry.tabId, !!fullPage, enabledDeviceNames, startTime,
+        { sessionId, tabIndex: i },
+      );
+      if (captureId) {
+        updateSessionTab(sessionId, i, { status: 'done', captureId });
+      } else {
+        updateSessionTab(sessionId, i, {
+          status: 'error',
+          error: captureState.error || 'キャプチャに失敗しました',
+        });
+      }
+    } catch (e) {
+      updateSessionTab(sessionId, i, {
+        status: 'error',
+        error: e && e.message ? e.message : String(e),
+      });
+    }
+    // Pill clear between tabs so the viewer doesn't show stale progress.
+    try {
+      chrome.runtime.sendMessage({
+        type: 'captureProgress',
+        sessionId,
+        tabIndex: i,
+        done: true,
+      }).catch(() => {});
     } catch {}
   }
-  return captureIds;
+
+  finalizeSession(sessionId);
 }
 
-// --- Viewer (always new tab) ---
+// Retry a single tab inside an existing session. Used by the viewer's
+// per-tab retry button.
+async function retrySessionTab(sessionId, tabIndex) {
+  const session = captureSessions[sessionId];
+  if (!session) return;
+  const tabEntry = session.tabs[tabIndex];
+  if (!tabEntry) return;
 
-async function openViewer(captureId) {
-  const viewerUrl = chrome.runtime.getURL('viewer/viewer.html') + '#' + captureId;
-  await chrome.tabs.create({ url: viewerUrl });
+  // Snapshot BEFORE updateSessionTab, which mutates tabEntry in place via
+  // Object.assign and would null captureId out from under us.
+  const previousCaptureId = tabEntry.captureId;
+
+  updateSessionTab(sessionId, tabIndex, {
+    status: 'capturing', error: null, captureId: null,
+  });
+
+  // Drop the previous capture's stored images so memory doesn't leak
+  // across repeated retries.
+  if (previousCaptureId && captureStore[previousCaptureId]) {
+    delete captureStore[previousCaptureId];
+  }
+
+  try {
+    await chrome.tabs.get(tabEntry.tabId);
+  } catch {
+    updateSessionTab(sessionId, tabIndex, {
+      status: 'error',
+      error: 'タブが閉じられています',
+    });
+    finalizeSession(sessionId);
+    return;
+  }
+
+  try {
+    // Same reasoning as captureSessionTabs — keep the viewer focused.
+    const startTime = Date.now();
+    const captureId = await captureAllDevices(
+      tabEntry.tabId, !!session.meta.fullPage, session.meta.enabledDevices, startTime,
+      { sessionId, tabIndex },
+    );
+    if (captureId) {
+      updateSessionTab(sessionId, tabIndex, { status: 'done', captureId });
+    } else {
+      updateSessionTab(sessionId, tabIndex, {
+        status: 'error',
+        error: captureState.error || 'キャプチャに失敗しました',
+      });
+    }
+  } catch (e) {
+    updateSessionTab(sessionId, tabIndex, {
+      status: 'error',
+      error: e && e.message ? e.message : String(e),
+    });
+  }
+
+  try {
+    chrome.runtime.sendMessage({
+      type: 'captureProgress',
+      sessionId,
+      tabIndex,
+      done: true,
+    }).catch(() => {});
+  } catch {}
+
+  finalizeSession(sessionId);
+}
+
+// --- Viewer (always new tab, one tab per session) ---
+
+async function openSessionViewer(sessionId) {
+  const viewerUrl = chrome.runtime.getURL('viewer/viewer.html') + '#' + sessionId;
+  const tab = await chrome.tabs.create({ url: viewerUrl });
+  const session = captureSessions[sessionId];
+  if (session) session.viewerTabId = tab.id;
+  return tab.id;
 }
 
 // --- Message handler ---
+
+// Resolve the tab list for a capture target.
+// target === 'all'     → every non-chrome tab in the current window
+// target === 'current' → just the active tab in the current window
+async function collectTabInfos(target) {
+  const isCapturable = (t) => t.url
+    && !t.url.startsWith('chrome://')
+    && !t.url.startsWith('chrome-extension://')
+    && !t.url.includes('chromewebstore.google.com');
+
+  if (target === 'all') {
+    const tabs = await chrome.tabs.query({ currentWindow: true });
+    return tabs.filter(isCapturable).map(t => ({
+      tabId: t.id,
+      url: t.url,
+      title: t.title || '',
+      favicon: t.favIconUrl || '',
+    }));
+  }
+
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !isCapturable(tab)) return [];
+  return [{
+    tabId: tab.id,
+    url: tab.url,
+    title: tab.title || '',
+    favicon: tab.favIconUrl || '',
+  }];
+}
 
 // --- Keyboard shortcut handler ---
 chrome.commands.onCommand.addListener(async (command) => {
@@ -568,69 +765,100 @@ chrome.commands.onCommand.addListener(async (command) => {
 
   if (enabled.length === 0) return;
 
-  if (target === 'all') {
-    const tabs = await chrome.tabs.query({ currentWindow: true });
-    const validTabs = tabs.filter(t => t.url
-      && !t.url.startsWith('chrome://')
-      && !t.url.startsWith('chrome-extension://')
-      && !t.url.includes('chromewebstore.google.com'));
-    if (validTabs.length === 0) return;
-    resetState();
-    captureMultipleTabs(validTabs.map(t => t.id), enabled, fullPage).then(ids => {
-      for (const id of ids) openViewer(id);
-    });
-  } else {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab || !tab.url) return;
-    if (tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://') || tab.url.includes('chromewebstore.google.com')) return;
-    resetState();
-    captureAllDevices(tab.id, fullPage, enabled).then(captureId => {
-      if (captureId) openViewer(captureId);
-    });
-  }
+  const tabInfos = await collectTabInfos(target);
+  if (tabInfos.length === 0) return;
+
+  resetState();
+  const sessionId = createSession(tabInfos, { enabledDevices: enabled, fullPage });
+  await openSessionViewer(sessionId);
+  captureSessionTabs(sessionId, enabled);
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'startCapture') {
     const { tabId, fullPage, enabledDevices } = msg;
-    captureAllDevices(tabId, fullPage, enabledDevices).then(captureId => {
-      if (captureId) openViewer(captureId);
-    });
+    if (captureState.status === 'capturing') {
+      sendResponse({ ok: false, error: 'busy' });
+      return true;
+    }
+    (async () => {
+      let info = { tabId, url: '', title: '', favicon: '' };
+      try {
+        const t = await chrome.tabs.get(tabId);
+        info = { tabId, url: t.url || '', title: t.title || '', favicon: t.favIconUrl || '' };
+      } catch {}
+      const sessionId = createSession([info], { enabledDevices, fullPage });
+      await openSessionViewer(sessionId);
+      captureSessionTabs(sessionId, enabledDevices);
+    })().catch(e => console.error('startCapture failed:', e));
     sendResponse({ ok: true });
     return true;
   }
 
   if (msg.type === 'startCaptureAllTabs') {
     const { tabIds, enabledDevices, fullPage } = msg;
-    captureMultipleTabs(tabIds, enabledDevices, fullPage).then(ids => {
-      for (const id of ids) openViewer(id);
-    });
+    if (captureState.status === 'capturing') {
+      sendResponse({ ok: false, error: 'busy' });
+      return true;
+    }
+    (async () => {
+      const tabInfos = [];
+      for (const tabId of tabIds) {
+        try {
+          const t = await chrome.tabs.get(tabId);
+          tabInfos.push({
+            tabId, url: t.url || '', title: t.title || '', favicon: t.favIconUrl || '',
+          });
+        } catch {}
+      }
+      if (tabInfos.length === 0) return;
+      const sessionId = createSession(tabInfos, { enabledDevices, fullPage });
+      await openSessionViewer(sessionId);
+      captureSessionTabs(sessionId, enabledDevices);
+    })().catch(e => console.error('startCaptureAllTabs failed:', e));
     sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg.type === 'sessionInit') {
+    const session = captureSessions[msg.sessionId];
+    if (!session) {
+      sendResponse({ ok: false, error: 'session_expired' });
+      return true;
+    }
+    // Inline each tab's capture data so the viewer can render without
+    // extra round-trips.
+    const tabs = session.tabs.map(t => ({
+      ...t,
+      capture: t.captureId ? captureStore[t.captureId] || null : null,
+    }));
+    sendResponse({
+      ok: true,
+      session: {
+        createdAt: session.createdAt,
+        status: session.status,
+        meta: session.meta,
+        tabs,
+      },
+    });
+    return true;
+  }
+
+  if (msg.type === 'retryTab') {
+    const { sessionId, tabIndex } = msg;
+    retrySessionTab(sessionId, tabIndex);
+    sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg.type === 'getCapture') {
+    const data = captureStore[msg.captureId];
+    sendResponse(data || null);
     return true;
   }
 
   if (msg.type === 'getState') {
     sendResponse(captureState);
-    return true;
-  }
-
-  if (msg.type === 'viewerReady') {
-    const data = captureStore[msg.captureId];
-    if (data) {
-      sendResponse(data);
-    } else {
-      sendResponse({ results: [], meta: {} });
-    }
-    return true;
-  }
-
-  if (msg.type === 'openViewer') {
-    // Find the latest capture
-    const ids = Object.keys(captureStore);
-    if (ids.length > 0) {
-      openViewer(ids[ids.length - 1]);
-    }
-    sendResponse({ ok: true });
     return true;
   }
 
@@ -657,5 +885,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({ ok: true, devices: DEFAULT_DEVICES });
     });
     return true;
+  }
+});
+
+// Clean up a session + its underlying captureStore entries when the
+// viewer tab that owns it is closed. Accepted limitation: SW hibernation
+// loses captureSessions entirely, which is the same trade-off as the
+// existing captureStore.
+chrome.tabs.onRemoved.addListener((tabId) => {
+  for (const [sessionId, session] of Object.entries(captureSessions)) {
+    if (session.viewerTabId !== tabId) continue;
+    for (const t of session.tabs) {
+      if (t.captureId && captureStore[t.captureId]) {
+        delete captureStore[t.captureId];
+      }
+    }
+    delete captureSessions[sessionId];
+    break;
   }
 });

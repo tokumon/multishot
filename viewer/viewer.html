@@ -6,29 +6,42 @@
   <link rel="stylesheet" href="viewer.css">
 </head>
 <body>
-  <header class="toolbar">
+  <header class="toolbar" id="toolbar">
     <h1 class="toolbar-title">MultiShot</h1>
     <div class="toolbar-meta">
-      <span id="capturedUrl" class="meta-url"></span>
-      <span id="capturedTime" class="meta-time"></span>
+      <span id="sessionLabel" class="meta-url"></span>
+      <span id="sessionProgress" class="meta-time"></span>
     </div>
     <div class="toolbar-actions" id="toolbarActions" hidden>
-      <button class="toolbar-btn" id="downloadAllBtn" title="Download all as ZIP">ZIP</button>
-      <button class="toolbar-btn" id="exportPdfBtn" title="Export as PDF">PDF</button>
-      <button class="toolbar-btn" id="exportHtmlBtn" title="Export as HTML report">HTML</button>
+      <button class="toolbar-btn" id="downloadAllBtn" title="Download session as ZIP">ZIP</button>
+      <button class="toolbar-btn" id="exportPdfBtn" title="Export selected tab as PDF">PDF</button>
+      <button class="toolbar-btn" id="exportHtmlBtn" title="Export selected tab as HTML report">HTML</button>
     </div>
   </header>
 
-  <main id="comparison" class="comparison">
-    <div class="loading" id="loading">
-      <div class="loading-columns">
-        <div class="skeleton-col"><div class="skeleton"></div><span>Desktop</span></div>
-        <div class="skeleton-col"><div class="skeleton"></div><span>Tablet</span></div>
-        <div class="skeleton-col"><div class="skeleton"></div><span>Mobile</span></div>
+  <div class="layout" id="layout">
+    <aside class="sidebar" id="sidebar" aria-label="Captured tabs">
+      <ul class="sidebar-list" id="sidebarList"></ul>
+    </aside>
+
+    <main id="comparison" class="comparison">
+      <div class="loading" id="loading">
+        <div class="loading-columns">
+          <div class="skeleton-col"><div class="skeleton"></div><span>Desktop</span></div>
+          <div class="skeleton-col"><div class="skeleton"></div><span>Tablet</span></div>
+          <div class="skeleton-col"><div class="skeleton"></div><span>Mobile</span></div>
+        </div>
+        <p class="loading-text">Loading screenshots...</p>
       </div>
-      <p class="loading-text">Loading screenshots...</p>
-    </div>
-  </main>
+    </main>
+  </div>
+
+  <div id="progressPill" class="progress-pill" hidden>
+    <span class="progress-pill-site" id="progressPillSite"></span>
+    <span class="progress-pill-device" id="progressPillDevice"></span>
+    <span class="progress-pill-step" id="progressPillStep"></span>
+    <span class="progress-pill-elapsed" id="progressPillElapsed"></span>
+  </div>
 
   <div id="modal" class="modal">
     <div class="modal-backdrop"></div>

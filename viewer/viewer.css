@@ -360,3 +360,339 @@ body {
 .modal-nav:hover {
   background: rgba(79, 195, 247, 0.4);
 }
+
+/* --- Session layout (sidebar + main pane) --- */
+
+.layout {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  min-height: calc(100vh - 57px); /* header is ~57px tall */
+}
+
+.layout.single-tab {
+  grid-template-columns: 1fr;
+}
+
+.layout.single-tab .sidebar {
+  display: none;
+}
+
+.sidebar {
+  background: #161616;
+  border-right: 1px solid #2a2a2a;
+  overflow-y: auto;
+  max-height: calc(100vh - 57px);
+  position: sticky;
+  top: 57px;
+}
+
+.sidebar-list {
+  list-style: none;
+  padding: 8px;
+  margin: 0;
+}
+
+.sidebar-item {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  margin-bottom: 4px;
+  border: 1px solid transparent;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.sidebar-item:hover {
+  background: #1f1f1f;
+}
+
+.sidebar-item.is-selected {
+  background: #1f2c33;
+  border-color: #4fc3f7;
+}
+
+.sidebar-item.is-error {
+  border-color: rgba(239, 83, 80, 0.4);
+}
+
+.sidebar-thumb {
+  width: 64px;
+  height: 40px;
+  background: #2d2d2d;
+  border-radius: 3px;
+  overflow: hidden;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.sidebar-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  display: block;
+}
+
+.sidebar-thumb.is-pending,
+.sidebar-thumb.is-capturing {
+  background: linear-gradient(90deg, #2d2d2d 25%, #3d3d3d 50%, #2d2d2d 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
+
+.sidebar-thumb.is-error {
+  background: rgba(239, 83, 80, 0.15);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ef5350;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.sidebar-thumb.is-error::after {
+  content: '!';
+}
+
+.sidebar-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  justify-content: center;
+}
+
+.sidebar-title {
+  font-size: 12px;
+  color: #e0e0e0;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sidebar-favicon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.sidebar-url {
+  font-family: 'SF Mono', 'Consolas', monospace;
+  font-size: 10px;
+  color: #666;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-error {
+  font-size: 10px;
+  color: #ef5350;
+  white-space: normal;
+  line-height: 1.3;
+}
+
+.sidebar-retry {
+  margin-top: 4px;
+  padding: 3px 8px;
+  background: rgba(79, 195, 247, 0.12);
+  color: #4fc3f7;
+  border: 1px solid rgba(79, 195, 247, 0.4);
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  align-self: start;
+}
+
+.sidebar-retry:hover {
+  background: rgba(79, 195, 247, 0.25);
+  color: #fff;
+}
+
+/* Session progress chip inside the toolbar */
+.session-progress-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  background: rgba(79, 195, 247, 0.1);
+  color: #4fc3f7;
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 600;
+  font-family: 'SF Mono', 'Consolas', monospace;
+}
+
+/* Session-expired fallback */
+.session-expired {
+  padding: 60px 24px;
+  text-align: center;
+  color: #ef5350;
+  font-size: 14px;
+}
+
+/* Main pane: session-level error placeholder for the selected tab */
+.pane-error {
+  padding: 40px 24px;
+  text-align: center;
+  color: #ef5350;
+  font-size: 13px;
+}
+
+.pane-error button {
+  display: block;
+  margin: 16px auto 0;
+  padding: 6px 14px;
+  background: rgba(79, 195, 247, 0.12);
+  color: #4fc3f7;
+  border: 1px solid rgba(79, 195, 247, 0.4);
+  border-radius: 16px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pane-error button:hover {
+  background: rgba(79, 195, 247, 0.25);
+  color: #fff;
+}
+
+/* --- Floating live-capture pill (driven by captureProgress broadcasts) --- */
+
+.progress-pill {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  background: rgba(18, 18, 18, 0.95);
+  color: #e0e0e0;
+  border: 1px solid rgba(79, 195, 247, 0.45);
+  border-radius: 20px;
+  font-family: 'SF Mono', 'Consolas', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(8px);
+  z-index: 200;
+  max-width: calc(100vw - 40px);
+}
+
+.progress-pill[hidden] {
+  display: none;
+}
+
+.progress-pill-site {
+  color: #4fc3f7;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+
+.progress-pill-device {
+  padding: 2px 8px;
+  background: rgba(79, 195, 247, 0.18);
+  border-radius: 10px;
+  color: #4fc3f7;
+  white-space: nowrap;
+}
+
+.progress-pill-step {
+  color: #bbb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 200px;
+}
+
+.progress-pill-elapsed {
+  color: #666;
+  white-space: nowrap;
+}
+
+.progress-pill-elapsed::before {
+  content: '⏱ ';
+}
+
+/* --- Split DL button (PNG default + JPG/WebP menu) --- */
+
+.dl-split {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.dl-split .dl-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right-width: 0;
+  padding-right: 8px;
+}
+
+.dl-split .dl-caret {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  padding: 6px 7px;
+  min-width: 0;
+  border-left: 1px solid rgba(79, 195, 247, 0.2);
+}
+
+.dl-split .dl-caret:hover {
+  background: rgba(79, 195, 247, 0.3);
+}
+
+.dl-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  background: rgba(18, 18, 18, 0.97);
+  border: 1px solid rgba(79, 195, 247, 0.4);
+  border-radius: 8px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 84px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
+}
+
+.dl-menu[hidden] {
+  display: none;
+}
+
+.dl-menu-item {
+  padding: 6px 12px;
+  background: transparent;
+  color: #e0e0e0;
+  border: none;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.dl-menu-item:hover {
+  background: rgba(79, 195, 247, 0.22);
+  color: #fff;
+}
+
+.dl-menu-item:focus-visible {
+  outline: 2px solid #4fc3f7;
+  outline-offset: 1px;
+}
