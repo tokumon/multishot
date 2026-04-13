@@ -13,18 +13,17 @@
   <div id="mainView">
     <div class="device-list" id="deviceList"></div>
 
-    <div class="toggle-row">
-      <label class="toggle-label" for="fullPageToggle">
-        <span>Full Page</span>
-        <input type="checkbox" id="fullPageToggle">
-        <span class="toggle-slider"></span>
-      </label>
-      <span class="toggle-hint">scale auto @1x</span>
+    <div class="capture-btn-group">
+      <button id="captureFullBtn" class="capture-btn capture-btn-primary" data-mode="full">
+        フルページをキャプチャ
+      </button>
+      <button id="captureVisibleBtn" class="capture-btn capture-btn-secondary" data-mode="visible">
+        表示部分をキャプチャ
+      </button>
+      <button id="captureAllTabsBtn" class="capture-btn capture-btn-secondary" data-mode="allTabs">
+        すべてのタブをキャプチャ
+      </button>
     </div>
-
-    <button id="captureBtn" class="capture-btn" aria-label="Capture all device screenshots">
-      Capture All
-    </button>
   </div>
 
   <div id="settingsView" class="settings-view">

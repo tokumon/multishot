@@ -92,45 +92,45 @@ function updateProgress(current, total, deviceName) {
   updateBadge(`${current}/${total}`);
 }
 
-function injectProgressBar(current, total, deviceName, siteName) {
+function injectProgressBar(current, total, deviceName, siteName, step, elapsedSec) {
+  const mm = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+  const ss = String(elapsedSec % 60).padStart(2, '0');
+  const timeStr = mm + ':' + ss;
   return `(function() {
-    if (document.getElementById('__ms_style')) return;
-    var s = document.createElement('style');
-    s.id = '__ms_style';
-    s.textContent = \`
-      @keyframes __ms_border {
-        0% { border-color: rgba(79,195,247,0.2); }
-        50% { border-color: rgba(79,195,247,0.6); }
-        100% { border-color: rgba(79,195,247,0.2); }
+    let c = document.getElementById('__ms_progress');
+    if (!c) {
+      if (!document.getElementById('__ms_style')) {
+        var s = document.createElement('style');
+        s.id = '__ms_style';
+        s.textContent = '@keyframes __ms_border{0%,100%{border-color:rgba(79,195,247,0.2)}50%{border-color:rgba(79,195,247,0.6)}}@keyframes __ms_dot{0%,20%{opacity:0.2}50%{opacity:1}80%,100%{opacity:0.2}}';
+        document.head.appendChild(s);
       }
-      @keyframes __ms_dot {
-        0%, 20% { opacity: 0.2; }
-        50% { opacity: 1; }
-        80%, 100% { opacity: 0.2; }
-      }
-    \`;
-    document.head.appendChild(s);
-
-    var c = document.createElement('div');
-    c.id = '__ms_progress';
-    c.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;';
-    c.innerHTML =
-      '<div style="background:#111;border:1.5px solid rgba(79,195,247,0.3);border-radius:20px;padding:6px 14px;display:flex;align-items:center;gap:8px;font-family:system-ui,sans-serif;white-space:nowrap;animation:__ms_border 1.5s ease-in-out infinite;">'
-      + '<div style="color:#4fc3f7;font-weight:700;font-size:11px;">MultiShot</div>'
-      + '<div style="color:#555;font-size:11px;">|</div>'
-      + '<div style="color:#ccc;font-size:11px;">${deviceName}</div>'
-      + '<div style="display:flex;gap:3px;align-items:center;">'
-      +   '<span style="width:4px;height:4px;border-radius:50%;background:#4fc3f7;animation:__ms_dot 1s ease-in-out infinite;animation-delay:0s;"></span>'
-      +   '<span style="width:4px;height:4px;border-radius:50%;background:#4fc3f7;animation:__ms_dot 1s ease-in-out infinite;animation-delay:0.2s;"></span>'
-      +   '<span style="width:4px;height:4px;border-radius:50%;background:#4fc3f7;animation:__ms_dot 1s ease-in-out infinite;animation-delay:0.4s;"></span>'
-      + '</div>'
-      + '<div style="color:#666;font-size:10px;">${current}/${total}</div>'
-      + '</div>'
-      + '<div style="text-align:center;margin-top:4px;">'
-      + '<div style="display:inline-block;background:#111;border-radius:10px;padding:2px 10px;font-family:system-ui,sans-serif;font-size:9px;color:#555;">'
-      + '${siteName ? siteName + " をキャプチャ中 · " : ""}このタブは操作しないでください'
-      + '</div></div>';
-    document.documentElement.appendChild(c);
+      c = document.createElement('div');
+      c.id = '__ms_progress';
+      c.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;';
+      c.innerHTML =
+        '<div style="background:#111;border:1.5px solid rgba(79,195,247,0.3);border-radius:20px;padding:6px 14px;display:flex;align-items:center;gap:8px;font-family:system-ui,sans-serif;white-space:nowrap;animation:__ms_border 1.5s ease-in-out infinite;">'
+        + '<div style="color:#4fc3f7;font-weight:700;font-size:11px;">MultiShot</div>'
+        + '<div style="color:#555;font-size:11px;">|</div>'
+        + '<div id="__ms_name" style="color:#ccc;font-size:11px;"></div>'
+        + '<div style="display:flex;gap:3px;align-items:center;">'
+        +   '<span style="width:4px;height:4px;border-radius:50%;background:#4fc3f7;animation:__ms_dot 1s ease-in-out infinite;animation-delay:0s;"></span>'
+        +   '<span style="width:4px;height:4px;border-radius:50%;background:#4fc3f7;animation:__ms_dot 1s ease-in-out infinite;animation-delay:0.2s;"></span>'
+        +   '<span style="width:4px;height:4px;border-radius:50%;background:#4fc3f7;animation:__ms_dot 1s ease-in-out infinite;animation-delay:0.4s;"></span>'
+        + '</div>'
+        + '<div id="__ms_count" style="color:#666;font-size:10px;"></div>'
+        + '<div style="color:#555;font-size:10px;">|</div>'
+        + '<div id="__ms_time" style="color:#4fc3f7;font-size:11px;font-family:\\'SF Mono\\',\\'Consolas\\',monospace;font-weight:600;"></div>'
+        + '</div>'
+        + '<div style="text-align:center;margin-top:4px;">'
+        + '<div id="__ms_step" style="display:inline-block;background:#111;border-radius:10px;padding:2px 10px;font-family:system-ui,sans-serif;font-size:9px;color:#888;"></div>'
+        + '</div>';
+      document.documentElement.appendChild(c);
+    }
+    document.getElementById('__ms_name').textContent = ${JSON.stringify(deviceName)};
+    document.getElementById('__ms_count').textContent = ${JSON.stringify(current + '/' + total)};
+    document.getElementById('__ms_time').textContent = ${JSON.stringify(timeStr)};
+    document.getElementById('__ms_step').textContent = ${JSON.stringify((siteName ? siteName + ' · ' : '') + step)};
   })();`;
 }
 
@@ -173,10 +173,8 @@ async function waitForPageStable(tabId, progressInfo) {
       if (method === 'Page.loadEventFired') {
         pageLoaded = true;
         // Inject progress bar as soon as DOM is ready
-        if (progressInfo) {
-          sendCommand(tabId, 'Runtime.evaluate', {
-            expression: injectProgressBar(progressInfo.current, progressInfo.total, progressInfo.deviceName, progressInfo.siteName || ''),
-          }).catch(() => {});
+        if (progressInfo && progressInfo.render) {
+          progressInfo.render('ページ読み込み中');
         }
         setTimeout(() => {
           minWaitDone = true;
@@ -219,7 +217,7 @@ async function waitForPageStable(tabId, progressInfo) {
 
 // --- Main capture ---
 
-async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
+async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeOverride) {
   const captureId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
   captureState.status = 'capturing';
@@ -232,6 +230,9 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
     targetUrl = tab.url;
     targetTitle = tab.title || '';
   } catch {}
+
+  let siteName = '';
+  try { siteName = new URL(targetUrl).hostname; } catch {}
 
   const allDevices = await getDevices();
   const devices = enabledDeviceNames
@@ -271,98 +272,121 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
   };
   chrome.debugger.onDetach.addListener(onDetach);
 
-  // Enable Page/Network events once for the entire capture session
   try {
     await sendCommand(tabId, 'Page.enable');
     await sendCommand(tabId, 'Network.enable');
   } catch {}
 
+  // --- Progress state ---
+  const startTime = startTimeOverride || Date.now();
+  const elapsed = () => Math.floor((Date.now() - startTime) / 1000);
+  let currentDeviceIdx = 0;
+  let currentStep = 'ページ読み込み中';
+
+  const render = (stepOverride) => {
+    if (stepOverride) currentStep = stepOverride;
+    const device = devices[currentDeviceIdx];
+    try {
+      sendCommand(tabId, 'Runtime.evaluate', {
+        expression: injectProgressBar(
+          currentDeviceIdx + 1, devices.length,
+          device.name, siteName, currentStep, elapsed(),
+        ),
+      }).catch(() => {});
+    } catch {}
+  };
+
+  // Pulse the progress pill every 500ms so elapsed time ticks up
+  const pulseTimer = setInterval(() => render(), 500);
+
   const results = [];
 
-  for (let i = 0; i < devices.length; i++) {
-    const device = devices[i];
-    captureState.progress.current = i + 1;
-    captureState.progress.deviceName = device.name;
+  try {
+    for (let i = 0; i < devices.length; i++) {
+      const device = devices[i];
+      currentDeviceIdx = i;
+      captureState.progress.current = i + 1;
+      captureState.progress.deviceName = device.name;
+      currentStep = 'ページ読み込み中';
 
-    try {
-      const scaleFactor = fullPage ? 1 : (device.deviceScaleFactor || 1);
-      const isMobile = device.mobile !== undefined ? device.mobile : device.width < 768;
-
-      // Set viewport + screen size + mobile flag
-      await sendCommand(tabId, 'Emulation.setDeviceMetricsOverride', {
-        width: device.width,
-        height: device.height,
-        deviceScaleFactor: scaleFactor,
-        mobile: isMobile,
-        screenWidth: device.width,
-        screenHeight: device.height,
-        screenOrientation: device.width > device.height
-          ? { angle: 0, type: 'landscapePrimary' }
-          : { angle: 0, type: 'portraitPrimary' },
-      });
-
-      // Set User-Agent so the server returns mobile/tablet HTML
-      if (device.userAgent) {
-        await sendCommand(tabId, 'Emulation.setUserAgentOverride', {
-          userAgent: device.userAgent,
-        });
-      } else {
-        // Reset to default UA for desktop
-        await sendCommand(tabId, 'Emulation.setUserAgentOverride', {
-          userAgent: navigator.userAgent || '',
-        });
-      }
-
-      // Reload so the page fetches the correct version for this device
-      await sendCommand(tabId, 'Page.reload', { ignoreCache: false });
-      updateProgress(i + 1, devices.length, device.name);
-      let siteName = '';
-      try { siteName = new URL(targetUrl).hostname; } catch {}
-      await waitForPageStable(tabId, {
-        current: i + 1, total: devices.length, deviceName: device.name, siteName,
-      });
-
-      // Only disable sticky/lazy in full-page mode.
-      if (fullPage) {
-        await sendCommand(tabId, 'Runtime.evaluate', {
-          expression: disableStickyAndLazyScript(),
-          awaitPromise: true,
-        });
-      }
-
-      // Remove progress bar + brief settle before capture
       try {
-        await sendCommand(tabId, 'Runtime.evaluate', { expression: removeProgressBar() });
-      } catch {}
+        const scaleFactor = fullPage ? 1 : (device.deviceScaleFactor || 1);
+        const isMobile = device.mobile !== undefined ? device.mobile : device.width < 768;
 
-      const screenshot = await sendCommand(tabId, 'Page.captureScreenshot', {
-        format: 'png',
-        captureBeyondViewport: fullPage,
-      });
+        await sendCommand(tabId, 'Emulation.setDeviceMetricsOverride', {
+          width: device.width,
+          height: device.height,
+          deviceScaleFactor: scaleFactor,
+          mobile: isMobile,
+          screenWidth: device.width,
+          screenHeight: device.height,
+          screenOrientation: device.width > device.height
+            ? { angle: 0, type: 'landscapePrimary' }
+            : { angle: 0, type: 'portraitPrimary' },
+        });
 
-      if (fullPage) {
-        await sendCommand(tabId, 'Runtime.evaluate', {
-          expression: restoreStickyScript(),
+        if (device.userAgent) {
+          await sendCommand(tabId, 'Emulation.setUserAgentOverride', {
+            userAgent: device.userAgent,
+          });
+        } else {
+          await sendCommand(tabId, 'Emulation.setUserAgentOverride', {
+            userAgent: navigator.userAgent || '',
+          });
+        }
+
+        await sendCommand(tabId, 'Page.reload', { ignoreCache: false });
+        updateProgress(i + 1, devices.length, device.name);
+
+        await waitForPageStable(tabId, {
+          current: i + 1, total: devices.length, deviceName: device.name, siteName, render,
+        });
+
+        currentStep = fullPage ? 'スクリーンショット撮影中(フルページ)' : 'スクリーンショット撮影中';
+        render();
+
+        if (fullPage) {
+          await sendCommand(tabId, 'Runtime.evaluate', {
+            expression: disableStickyAndLazyScript(),
+            awaitPromise: true,
+          });
+        }
+
+        try {
+          await sendCommand(tabId, 'Runtime.evaluate', { expression: removeProgressBar() });
+        } catch {}
+
+        const screenshot = await sendCommand(tabId, 'Page.captureScreenshot', {
+          format: 'png',
+          captureBeyondViewport: fullPage,
+        });
+
+        if (fullPage) {
+          await sendCommand(tabId, 'Runtime.evaluate', {
+            expression: restoreStickyScript(),
+          });
+        }
+
+        results.push({
+          name: device.name,
+          width: device.width,
+          height: device.height,
+          scaleFactor: scaleFactor,
+          dataUrl: `data:image/png;base64,${screenshot.data}`,
+        });
+      } catch (e) {
+        results.push({
+          name: device.name,
+          width: device.width,
+          height: device.height,
+          scaleFactor: device.deviceScaleFactor || 1,
+          dataUrl: null,
+          error: e.message,
         });
       }
-
-      results.push({
-        name: device.name,
-        width: device.width,
-        height: device.height,
-        scaleFactor: scaleFactor,
-        dataUrl: `data:image/png;base64,${screenshot.data}`,
-      });
-    } catch (e) {
-      results.push({
-        name: device.name,
-        width: device.width,
-        height: device.height,
-        scaleFactor: device.deviceScaleFactor || 1,
-        dataUrl: null,
-        error: e.message,
-      });
     }
+  } finally {
+    clearInterval(pulseTimer);
   }
 
   // Restore original state
@@ -373,10 +397,8 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
   try { await chrome.debugger.detach({ tabId }); } catch {}
   chrome.debugger.onDetach.removeListener(onDetach);
 
-  // Reload to fix any layout damage
   try { await chrome.tabs.reload(tabId); } catch {}
 
-  // Store results by ID
   captureStore[captureId] = {
     results,
     meta: {
@@ -399,6 +421,23 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames) {
   return captureId;
 }
 
+// Sequentially capture every tab and open a viewer for each
+async function captureMultipleTabs(tabIds, enabledDeviceNames) {
+  const startTime = Date.now();
+  const captureIds = [];
+  for (let i = 0; i < tabIds.length; i++) {
+    const tabId = tabIds[i];
+    try {
+      // Make the tab active so Emulation commands target the right tab UI
+      await chrome.tabs.update(tabId, { active: true });
+      await new Promise(r => setTimeout(r, 200));
+      const id = await captureAllDevices(tabId, false, enabledDeviceNames, startTime);
+      if (id) captureIds.push(id);
+    } catch {}
+  }
+  return captureIds;
+}
+
 // --- Viewer (always new tab) ---
 
 async function openViewer(captureId) {
@@ -413,6 +452,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const { tabId, fullPage, enabledDevices } = msg;
     captureAllDevices(tabId, fullPage, enabledDevices).then(captureId => {
       if (captureId) openViewer(captureId);
+    });
+    sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg.type === 'startCaptureAllTabs') {
+    const { tabIds, enabledDevices } = msg;
+    captureMultipleTabs(tabIds, enabledDevices).then(ids => {
+      for (const id of ids) openViewer(id);
     });
     sendResponse({ ok: true });
     return true;

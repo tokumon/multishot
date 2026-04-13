@@ -2,12 +2,14 @@ document.addEventListener('DOMContentLoaded', main);
 
 function main() {
 
-const ids = ['captureBtn','fullPageToggle','deviceList','mainView','settingsView','settingsBtn','backBtn','presetList','addPresetBtn','resetPresetsBtn'];
+const ids = ['captureFullBtn','captureVisibleBtn','captureAllTabsBtn','deviceList','mainView','settingsView','settingsBtn','backBtn','presetList','addPresetBtn','resetPresetsBtn'];
 for (const id of ids) {
   if (!document.getElementById(id)) console.error('MultiShot: missing element #' + id);
 }
-const captureBtn = document.getElementById('captureBtn');
-const fullPageToggle = document.getElementById('fullPageToggle');
+const captureFullBtn = document.getElementById('captureFullBtn');
+const captureVisibleBtn = document.getElementById('captureVisibleBtn');
+const captureAllTabsBtn = document.getElementById('captureAllTabsBtn');
+const captureBtns = [captureFullBtn, captureVisibleBtn, captureAllTabsBtn];
 const deviceListEl = document.getElementById('deviceList');
 const mainView = document.getElementById('mainView');
 const settingsView = document.getElementById('settingsView');
@@ -16,10 +18,16 @@ const backBtn = document.getElementById('backBtn');
 const presetListEl = document.getElementById('presetList');
 const addPresetBtn = document.getElementById('addPresetBtn');
 const resetPresetsBtn = document.getElementById('resetPresetsBtn');
-if (!settingsBtn || !backBtn || !addPresetBtn || !resetPresetsBtn || !captureBtn) {
+if (!settingsBtn || !backBtn || !addPresetBtn || !resetPresetsBtn || !captureFullBtn) {
   console.error('MultiShot: critical elements missing, aborting');
   return;
 }
+
+const BTN_DEFAULT_LABELS = {
+  full: 'フルページをキャプチャ',
+  visible: '表示部分をキャプチャ',
+  allTabs: 'すべてのタブをキャプチャ',
+};
 
 let pollInterval = null;
 let currentDevices = [];
@@ -87,7 +95,7 @@ function renderDeviceList() {
       deviceEnabled[d.name] = checkbox.checked;
       row.classList.toggle('device-disabled', !checkbox.checked);
       saveEnabledState();
-      updateCaptureBtn();
+      updateCaptureBtns();
     });
     toggleLabel.appendChild(checkbox);
 
@@ -98,18 +106,22 @@ function renderDeviceList() {
     row.appendChild(toggleLabel);
     deviceListEl.appendChild(row);
   });
-  updateCaptureBtn();
+  updateCaptureBtns();
 }
 
-function updateCaptureBtn() {
+function updateCaptureBtns() {
   const count = getEnabledDeviceNames().length;
-  if (captureBtn.dataset.capturing === 'true') return;
-  if (count === 0) {
-    captureBtn.disabled = true;
-    captureBtn.textContent = 'Select devices';
-  } else {
-    captureBtn.disabled = false;
-    captureBtn.textContent = count === currentDevices.length ? 'Capture All' : `Capture (${count})`;
+  const capturing = captureFullBtn.dataset.capturing === 'true';
+  if (capturing) return;
+
+  for (const btn of captureBtns) {
+    btn.disabled = count === 0;
+    const mode = btn.dataset.mode;
+    if (count === 0) {
+      btn.textContent = 'デバイスを選択してください';
+    } else {
+      btn.textContent = BTN_DEFAULT_LABELS[mode];
+    }
   }
 }
 
@@ -196,11 +208,22 @@ async function init() {
   await loadDevices();
   const state = await chrome.runtime.sendMessage({ type: 'getState' });
   if (state.status === 'capturing') {
-    captureBtn.disabled = true;
-    captureBtn.textContent = 'Capturing...';
-    captureBtn.dataset.capturing = 'true';
+    setCapturing(true);
     startPolling();
   }
+}
+
+function setCapturing(isCapturing) {
+  for (const btn of captureBtns) {
+    btn.disabled = isCapturing;
+    if (isCapturing) {
+      btn.dataset.capturing = 'true';
+      btn.textContent = btn === captureFullBtn ? 'キャプチャ中...' : BTN_DEFAULT_LABELS[btn.dataset.mode];
+    } else {
+      btn.dataset.capturing = '';
+    }
+  }
+  if (!isCapturing) updateCaptureBtns();
 }
 
 function startPolling() {
@@ -209,8 +232,7 @@ function startPolling() {
     const state = await chrome.runtime.sendMessage({ type: 'getState' });
     if (state.status !== 'capturing') {
       stopPolling();
-      captureBtn.dataset.capturing = '';
-      updateCaptureBtn();
+      setCapturing(false);
     }
   }, 500);
 }
@@ -222,35 +244,59 @@ function stopPolling() {
   }
 }
 
-captureBtn.addEventListener('click', async () => {
+async function handleCapture(mode) {
   const enabledNames = getEnabledDeviceNames();
   if (enabledNames.length === 0) return;
 
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (mode === 'allTabs') {
+    // Capture every tab in the current window
+    const tabs = await chrome.tabs.query({ currentWindow: true });
+    const validTabs = tabs.filter(t => t.url && !t.url.startsWith('chrome://') && !t.url.startsWith('chrome-extension://') && !t.url.includes('chromewebstore.google.com'));
 
+    if (validTabs.length === 0) {
+      captureAllTabsBtn.textContent = 'キャプチャ可能なタブなし';
+      setTimeout(() => updateCaptureBtns(), 1500);
+      return;
+    }
+
+    await chrome.runtime.sendMessage({ type: 'resetState' });
+    setCapturing(true);
+
+    chrome.runtime.sendMessage({
+      type: 'startCaptureAllTabs',
+      tabIds: validTabs.map(t => t.id),
+      enabledDevices: enabledNames,
+    });
+    startPolling();
+    return;
+  }
+
+  // Single tab capture (full or visible)
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || !tab.url) return;
 
   if (tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://') || tab.url.includes('chromewebstore.google.com')) {
-    captureBtn.textContent = 'Not available';
-    setTimeout(() => updateCaptureBtn(), 1500);
+    const btn = mode === 'full' ? captureFullBtn : captureVisibleBtn;
+    btn.textContent = 'このページはキャプチャできません';
+    setTimeout(() => updateCaptureBtns(), 1500);
     return;
   }
 
   await chrome.runtime.sendMessage({ type: 'resetState' });
-
-  captureBtn.disabled = true;
-  captureBtn.textContent = 'Capturing...';
-  captureBtn.dataset.capturing = 'true';
+  setCapturing(true);
 
   chrome.runtime.sendMessage({
     type: 'startCapture',
     tabId: tab.id,
-    fullPage: fullPageToggle.checked,
+    fullPage: mode === 'full',
     enabledDevices: enabledNames,
   });
-
   startPolling();
-});
+}
+
+captureFullBtn.addEventListener('click', () => handleCapture('full'));
+captureVisibleBtn.addEventListener('click', () => handleCapture('visible'));
+captureAllTabsBtn.addEventListener('click', () => handleCapture('allTabs'));
 
 init();
 
