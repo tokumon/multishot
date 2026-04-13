@@ -654,10 +654,27 @@ function navigateModal(direction) {
   openModal(validIndices[nextPos]);
 }
 
-modal.querySelector('.modal-backdrop').addEventListener('click', closeModal);
-modal.querySelector('.modal-close').addEventListener('click', closeModal);
-modal.querySelector('.modal-prev').addEventListener('click', () => navigateModal(-1));
-modal.querySelector('.modal-next').addEventListener('click', () => navigateModal(1));
+// Clicking anywhere in the modal except the image or a button closes it.
+// The close/prev/next button handlers below stopPropagation so their own
+// clicks don't also fire this handler.
+modal.addEventListener('click', (e) => {
+  if (e.target === modalImg) return;
+  if (e.target.closest('.modal-close, .modal-prev, .modal-next')) return;
+  if (e.target.closest('#modalInfo')) return;
+  closeModal();
+});
+modal.querySelector('.modal-close').addEventListener('click', (e) => {
+  e.stopPropagation();
+  closeModal();
+});
+modal.querySelector('.modal-prev').addEventListener('click', (e) => {
+  e.stopPropagation();
+  navigateModal(-1);
+});
+modal.querySelector('.modal-next').addEventListener('click', (e) => {
+  e.stopPropagation();
+  navigateModal(1);
+});
 
 document.addEventListener('keydown', (e) => {
   if (!modal.classList.contains('is-open')) return;
