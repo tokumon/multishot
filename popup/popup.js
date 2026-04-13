@@ -56,8 +56,8 @@ async function saveCaptureSettings() {
 async function loadCaptureSettings() {
   const { captureSettings } = await chrome.storage.local.get('captureSettings');
   if (!captureSettings) return;
-  if (captureSettings.scope === 'visible') scopeVisible.checked = true;
-  else scopeFull.checked = true;
+  if (captureSettings.scope === 'full') scopeFull.checked = true;
+  else scopeVisible.checked = true;
   if (captureSettings.target === 'all') targetAll.checked = true;
   else targetCurrent.checked = true;
 }

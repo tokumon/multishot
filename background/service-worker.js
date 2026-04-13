@@ -557,7 +557,7 @@ chrome.commands.onCommand.addListener(async (command) => {
   const { captureSettings, deviceEnabledState } = await chrome.storage.local.get([
     'captureSettings', 'deviceEnabledState',
   ]);
-  const scope = captureSettings?.scope || 'full';
+  const scope = captureSettings?.scope || 'visible';
   const target = captureSettings?.target || 'current';
   const fullPage = scope === 'full';
 
