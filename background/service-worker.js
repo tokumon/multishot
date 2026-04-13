@@ -873,3 +873,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 });
+
+// Clean up a session + its underlying captureStore entries when the
+// viewer tab that owns it is closed. Accepted limitation: SW hibernation
+// loses captureSessions entirely, which is the same trade-off as the
+// existing captureStore.
+chrome.tabs.onRemoved.addListener((tabId) => {
+  for (const [sessionId, session] of Object.entries(captureSessions)) {
+    if (session.viewerTabId !== tabId) continue;
+    for (const t of session.tabs) {
+      if (t.captureId && captureStore[t.captureId]) {
+        delete captureStore[t.captureId];
+      }
+    }
+    delete captureSessions[sessionId];
+    break;
+  }
+});
