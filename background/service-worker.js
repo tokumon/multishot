@@ -813,16 +813,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  if (msg.type === 'openViewer') {
-    // Find the latest capture
-    const ids = Object.keys(captureStore);
-    if (ids.length > 0) {
-      openViewer(ids[ids.length - 1]);
-    }
-    sendResponse({ ok: true });
-    return true;
-  }
-
   if (msg.type === 'resetState') {
     resetState();
     sendResponse({ ok: true });
