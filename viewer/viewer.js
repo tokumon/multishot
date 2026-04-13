@@ -567,6 +567,7 @@ async function exportPdf() {
 
   btn.textContent = 'PDF';
   btn.disabled = false;
+  updateToolbarButtons();
 }
 
 function exportHtml() {
@@ -630,6 +631,7 @@ ${deviceCards}
 
   btn.textContent = 'HTML';
   btn.disabled = false;
+  updateToolbarButtons();
 }
 
 // --- Modal ---
