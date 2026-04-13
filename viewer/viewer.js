@@ -228,6 +228,7 @@ function selectTab(i) {
   const items = sidebarList.querySelectorAll('.sidebar-item');
   items.forEach((el, idx) => el.classList.toggle('is-selected', idx === i));
   renderMainPane();
+  updateToolbarButtons();
 }
 
 function renderMainPane() {
@@ -440,32 +441,49 @@ async function downloadZip() {
 
   try {
     const zip = new JSZip();
-    const hostname = getHostname();
     const ts = getTimestamp();
+    const rootFolder = `multishot-${ts}`;
 
-    const validResults = results.filter(r => r.dataUrl);
-    for (const r of validResults) {
-      const filename = `${hostname}-${r.name.toLowerCase()}-${r.width}x${r.height}.png`;
-      const base64 = dataUrlToBase64(r.dataUrl);
-      zip.file(filename, base64, { base64: true });
+    const usedNames = new Set();
+    const successfulTabs = session.tabs.filter(t => t.status === 'done' && t.capture);
+
+    for (const tab of successfulTabs) {
+      const domain = hostFromUrl(tab.url) || 'unknown';
+      const safeTitle = sanitizeTitle(tab.title || 'page');
+      for (const r of tab.capture.results) {
+        if (!r.dataUrl) continue;
+        let baseName = `${rootFolder}/${domain}/${safeTitle}__${r.name}.png`;
+        let finalName = baseName;
+        let suffix = 2;
+        while (usedNames.has(finalName)) {
+          finalName = `${rootFolder}/${domain}/${safeTitle}__${suffix}__${r.name}.png`;
+          suffix += 1;
+        }
+        usedNames.add(finalName);
+        zip.file(finalName, dataUrlToBase64(r.dataUrl), { base64: true });
+      }
     }
 
-    zip.file('metadata.json', JSON.stringify({
-      url: meta.url,
-      timestamp: meta.timestamp,
-      fullPage: meta.fullPage,
-      devices: validResults.map(r => ({
-        name: r.name,
-        width: r.width,
-        height: r.height,
-        scaleFactor: r.scaleFactor,
+    zip.file(`${rootFolder}/metadata.json`, JSON.stringify({
+      createdAt: session.createdAt || new Date().toISOString(),
+      fullPage: session.meta.fullPage,
+      enabledDevices: session.meta.enabledDevices,
+      tabs: session.tabs.map(t => ({
+        url: t.url,
+        title: t.title,
+        status: t.status,
+        error: t.error || null,
+        devices: (t.capture && t.capture.results) ? t.capture.results.map(r => ({
+          name: r.name, width: r.width, height: r.height,
+          scaleFactor: r.scaleFactor, hasImage: !!r.dataUrl,
+        })) : [],
       })),
     }, null, 2));
 
     const blob = await zip.generateAsync({ type: 'blob' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `${hostname}-multishot-${ts}.zip`;
+    a.download = `${rootFolder}.zip`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -476,6 +494,16 @@ async function downloadZip() {
 
   btn.textContent = 'ZIP';
   btn.disabled = false;
+  updateToolbarButtons();
+}
+
+// Remove characters that break file paths, preserve full-width text, cap length.
+function sanitizeTitle(title) {
+  const cleaned = title
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.slice(0, 64) || 'page';
 }
 
 async function exportPdf() {
@@ -484,6 +512,10 @@ async function exportPdf() {
   btn.disabled = true;
 
   try {
+    const cap = selectedCapture();
+    if (!cap || !cap.results) { throw new Error('no capture selected'); }
+    const results = cap.results;
+    const meta = cap.meta || {};
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const pageW = doc.internal.pageSize.getWidth();
@@ -543,6 +575,10 @@ function exportHtml() {
   btn.disabled = true;
 
   try {
+    const cap = selectedCapture();
+    if (!cap || !cap.results) { throw new Error('no capture selected'); }
+    const results = cap.results;
+    const meta = cap.meta || {};
     const hostname = getHostname();
     const validResults = results.filter(r => r.dataUrl);
 
@@ -693,11 +729,20 @@ chrome.runtime.onMessage.addListener((msg) => {
   }
 });
 
-// Real enabling logic lives in Task 10 (session-wide ZIP). For now,
-// just unconditionally show the buttons once the session is loaded.
 function updateToolbarButtons() {
-  const btn = document.getElementById('downloadAllBtn');
-  if (btn) btn.disabled = false;
+  const zipBtn = document.getElementById('downloadAllBtn');
+  const pdfBtn = document.getElementById('exportPdfBtn');
+  const htmlBtn = document.getElementById('exportHtmlBtn');
+
+  // Session ZIP: enabled once the session is done AND at least one tab succeeded.
+  const allTerminal = session.tabs.every(t => t.status === 'done' || t.status === 'error');
+  const anySuccess = session.tabs.some(t => t.status === 'done' && t.capture);
+  if (zipBtn) zipBtn.disabled = !(allTerminal && anySuccess);
+
+  // PDF/HTML: enabled only when the currently selected tab has a capture.
+  const hasCap = !!selectedCapture();
+  if (pdfBtn) pdfBtn.disabled = !hasCap;
+  if (htmlBtn) htmlBtn.disabled = !hasCap;
 }
 
 function handleRetryTab(tabIndex) {
