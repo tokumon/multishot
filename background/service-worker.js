@@ -352,37 +352,6 @@ async function captureAllDevices(tabId, fullPage, enabledDeviceNames, startTimeO
   captureState.progress.total = devices.length;
   updateBadge('...');
 
-  // --- FAST PATH ---
-  // Single device, visible mode, default UA (desktop) → no debugger needed.
-  // Just use chrome.tabs.captureVisibleTab. Takes ~200ms total.
-  if (!fullPage && devices.length === 1 && !devices[0].userAgent) {
-    try {
-      const device = devices[0];
-      const tab = await chrome.tabs.get(tabId);
-      const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
-      captureStore[captureId] = {
-        results: [{
-          name: device.name,
-          width: device.width,
-          height: device.height,
-          scaleFactor: device.deviceScaleFactor || 1,
-          dataUrl,
-        }],
-        meta: {
-          url: targetUrl,
-          title: targetTitle,
-          timestamp: new Date().toISOString(),
-          fullPage: false,
-        },
-      };
-      captureState.status = 'done';
-      updateBadge('✓');
-      return captureId;
-    } catch (e) {
-      // Fall through to debugger path if captureVisibleTab fails
-    }
-  }
-
   try {
     await chrome.debugger.attach({ tabId }, '1.3');
   } catch (e) {
@@ -613,8 +582,9 @@ async function captureSessionTabs(sessionId, enabledDeviceNames) {
     const tabEntry = session.tabs[i];
     updateSessionTab(sessionId, i, { status: 'capturing' });
     try {
-      await chrome.tabs.update(tabEntry.tabId, { active: true });
-      await new Promise(r => setTimeout(r, 200));
+      // Do NOT activate the target tab — the viewer stays focused during
+      // the whole session. captureAllDevices uses the CDP debugger, which
+      // works on background tabs.
       const captureId = await captureAllDevices(
         tabEntry.tabId, !!fullPage, enabledDeviceNames, startTime,
       );
@@ -671,8 +641,7 @@ async function retrySessionTab(sessionId, tabIndex) {
   }
 
   try {
-    await chrome.tabs.update(tabEntry.tabId, { active: true });
-    await new Promise(r => setTimeout(r, 200));
+    // Same reasoning as captureSessionTabs — keep the viewer focused.
     const startTime = Date.now();
     const captureId = await captureAllDevices(
       tabEntry.tabId, !!session.meta.fullPage, session.meta.enabledDevices, startTime,
