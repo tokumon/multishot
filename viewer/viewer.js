@@ -9,6 +9,7 @@ const ICON_DOWNLOAD = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height
 const ICON_COPY = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 const ICON_CHECK = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
 const ICON_ERROR = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>';
+const ICON_CARET = '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
 
 const comparison = document.getElementById('comparison');
 const loading = document.getElementById('loading');
@@ -278,6 +279,22 @@ function renderMainPane() {
   comparison.appendChild(columnsDiv);
 }
 
+// Close every open .dl-menu anywhere in the DOM. Called before opening
+// a new menu and by the document-level click handler.
+function closeAllDlMenus() {
+  document.querySelectorAll('.dl-menu').forEach(m => { m.hidden = true; });
+}
+
+// Toggle a single split-button's menu. Closes every other menu first so
+// only one is open at a time.
+function toggleDlMenu(splitEl) {
+  const menu = splitEl.querySelector('.dl-menu');
+  if (!menu) return;
+  const willOpen = menu.hidden === true;
+  closeAllDlMenus();
+  menu.hidden = !willOpen;
+}
+
 function buildDeviceColumn(result, index) {
   const col = document.createElement('div');
   col.className = 'column';
@@ -314,16 +331,53 @@ function buildDeviceColumn(result, index) {
     const overlay = document.createElement('div');
     overlay.className = 'actions-overlay';
 
-    const dlBtn = document.createElement('button');
-    dlBtn.className = 'overlay-btn';
-    dlBtn.title = 'Download PNG';
-    dlBtn.setAttribute('aria-label', `Download ${result.name} screenshot`);
-    dlBtn.innerHTML = ICON_DOWNLOAD + '<span class="overlay-btn-label">DL</span>';
-    dlBtn.addEventListener('click', (e) => {
+    // --- Split DL button (PNG main + JPG/WebP dropdown) ---
+    const dlSplit = document.createElement('div');
+    dlSplit.className = 'dl-split';
+
+    const dlMain = document.createElement('button');
+    dlMain.className = 'overlay-btn dl-main';
+    dlMain.title = 'Download PNG';
+    dlMain.setAttribute('aria-label', `Download ${result.name} screenshot as PNG`);
+    dlMain.innerHTML = ICON_DOWNLOAD + '<span class="overlay-btn-label">DL</span>';
+    dlMain.addEventListener('click', (e) => {
       e.stopPropagation();
-      downloadImage(result);
+      closeAllDlMenus();
+      downloadImageAs(result, 'png');
     });
-    overlay.appendChild(dlBtn);
+    dlSplit.appendChild(dlMain);
+
+    const dlCaret = document.createElement('button');
+    dlCaret.className = 'overlay-btn dl-caret';
+    dlCaret.title = 'Choose format';
+    dlCaret.setAttribute('aria-label', 'Choose download format');
+    dlCaret.setAttribute('aria-haspopup', 'menu');
+    dlCaret.innerHTML = ICON_CARET;
+    dlCaret.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleDlMenu(dlSplit);
+    });
+    dlSplit.appendChild(dlCaret);
+
+    const dlMenu = document.createElement('div');
+    dlMenu.className = 'dl-menu';
+    dlMenu.hidden = true;
+    for (const fmt of ['png', 'jpg', 'webp']) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'dl-menu-item';
+      item.dataset.format = fmt;
+      item.textContent = fmt.toUpperCase();
+      item.addEventListener('click', (e) => {
+        e.stopPropagation();
+        dlMenu.hidden = true;
+        downloadImageAs(result, fmt);
+      });
+      dlMenu.appendChild(item);
+    }
+    dlSplit.appendChild(dlMenu);
+
+    overlay.appendChild(dlSplit);
 
     const copyBtn = document.createElement('button');
     copyBtn.className = 'overlay-btn';
@@ -387,6 +441,53 @@ function downloadImage(result) {
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+// Client-side conversion for JPG/WebP. PNG short-circuits to downloadImage.
+async function downloadImageAs(result, format) {
+  if (format === 'png') {
+    downloadImage(result);
+    return;
+  }
+
+  const mime = format === 'jpg' ? 'image/jpeg' : 'image/webp';
+  const ext = format;
+  const quality = 0.9;
+
+  try {
+    const img = new Image();
+    img.src = result.dataUrl;
+    await img.decode();
+
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d');
+
+    // JPG has no alpha channel — fill a white background so transparent
+    // pixels don't come out black.
+    if (format === 'jpg') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.drawImage(img, 0, 0);
+
+    const blob = await new Promise((resolve, reject) => {
+      canvas.toBlob((b) => b ? resolve(b) : reject(new Error('toBlob returned null')), mime, quality);
+    });
+
+    const blobUrl = URL.createObjectURL(blob);
+    const filename = `${getHostname()}-${result.name.toLowerCase()}-${result.width}x${result.height}-${getTimestamp()}.${ext}`;
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(blobUrl);
+  } catch (e) {
+    alert(`${format.toUpperCase()} export failed: ${e.message}`);
+  }
 }
 
 async function copyImage(result, btn) {
@@ -800,5 +901,16 @@ function handleRetryTab(tabIndex) {
 document.getElementById('downloadAllBtn').addEventListener('click', downloadZip);
 document.getElementById('exportPdfBtn').addEventListener('click', exportPdf);
 document.getElementById('exportHtmlBtn').addEventListener('click', exportHtml);
+
+// Close any open DL format menu when the user clicks outside of it.
+document.addEventListener('click', (e) => {
+  if (e.target.closest('.dl-split')) return;
+  closeAllDlMenus();
+});
+
+// Also close on ESC.
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeAllDlMenus();
+});
 
 init();

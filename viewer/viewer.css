@@ -624,3 +624,75 @@ body {
 .progress-pill-elapsed::before {
   content: '⏱ ';
 }
+
+/* --- Split DL button (PNG default + JPG/WebP menu) --- */
+
+.dl-split {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.dl-split .dl-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right-width: 0;
+  padding-right: 8px;
+}
+
+.dl-split .dl-caret {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  padding: 6px 7px;
+  min-width: 0;
+  border-left: 1px solid rgba(79, 195, 247, 0.2);
+}
+
+.dl-split .dl-caret:hover {
+  background: rgba(79, 195, 247, 0.3);
+}
+
+.dl-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  background: rgba(18, 18, 18, 0.97);
+  border: 1px solid rgba(79, 195, 247, 0.4);
+  border-radius: 8px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 84px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
+}
+
+.dl-menu[hidden] {
+  display: none;
+}
+
+.dl-menu-item {
+  padding: 6px 12px;
+  background: transparent;
+  color: #e0e0e0;
+  border: none;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.dl-menu-item:hover {
+  background: rgba(79, 195, 247, 0.22);
+  color: #fff;
+}
+
+.dl-menu-item:focus-visible {
+  outline: 2px solid #4fc3f7;
+  outline-offset: 1px;
+}
