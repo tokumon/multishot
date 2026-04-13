@@ -1,0 +1,19 @@
+title: MultiShot
+description: Multi-device screenshot Chrome extension — capture any page at desktop, tablet, and mobile viewports in one click.
+theme: jekyll-theme-minimal
+
+# Only PRIVACY.md and index.md are published via Pages.
+# Everything else in the repo is source code or internal docs.
+exclude:
+  - CWS_SUBMISSION.md
+  - docs/
+  - background/
+  - popup/
+  - viewer/
+  - lib/
+  - icons/
+  - manifest.json
+  - content/
+  - .gstack/
+  - .claude/
+  - .git/
