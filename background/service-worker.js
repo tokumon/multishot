@@ -88,6 +88,8 @@ function broadcastSessionUpdate(sessionId, tabIndex, patch) {
 }
 
 // Mark the session overall as 'done' once every tab has a terminal status.
+// Call this AFTER the final updateSessionTab that sets a terminal status —
+// otherwise the session will silently stay in 'capturing' forever.
 function finalizeSession(sessionId) {
   const session = captureSessions[sessionId];
   if (!session) return;
@@ -96,7 +98,7 @@ function finalizeSession(sessionId) {
     session.status = 'done';
     try {
       chrome.runtime.sendMessage({ type: 'sessionStatus', sessionId, status: 'done' })
-        .catch(() => {});
+        .catch(() => { /* no listener is fine */ });
     } catch {}
   }
 }
